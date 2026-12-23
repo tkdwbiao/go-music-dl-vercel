@@ -1,0 +1,142 @@
+name: Sync Go Music DL to Vercel
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: go-music-dl-vercel-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_URL: https://github.com/guohuiyuan/go-music-dl.git
+  VERCEL_PROJECT: go-music-dl
+  VERCEL_CLI_VERSION: 69.8.0
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      revision: ${{ steps.upstream.outputs.revision }}
+      overlay: ${{ steps.upstream.outputs.overlay }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Find an upstream or overlay update
+        id: upstream
+        run: |
+          set -euo pipefail
+          revision=$(git ls-remote --exit-code "$UPSTREAM_URL" refs/heads/main | cut -f1)
+          overlay=$(git rev-parse HEAD:overlay)
+          expected=$(printf '%s\n%s\n' "$revision" "$overlay")
+          deployed=$(git show refs/remotes/origin/vercel:vercel-release.txt 2>/dev/null || true)
+          if [[ "$expected" == "$deployed" ]]; then
+            echo 'Production already has this upstream revision and overlay.'
+            exit 0
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "overlay=$overlay" >> "$GITHUB_OUTPUT"
+
+      - name: Apply the versioned Vercel overlay
+        if: steps.upstream.outputs.revision != ''
+        env:
+          REVISION: ${{ steps.upstream.outputs.revision }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/go-music-dl-upstream"
+          git -C "$RUNNER_TEMP/go-music-dl-upstream" fetch --depth=1 "$UPSTREAM_URL" "$REVISION"
+          ./prepare-vercel.sh "$RUNNER_TEMP/go-music-dl-upstream" "$REVISION" "$RUNNER_TEMP/go-music-dl-candidate"
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: steps.upstream.outputs.revision != ''
+        with:
+          go-version-file: ${{ runner.temp }}/go-music-dl-candidate/go.mod
+          cache: false
+
+      - name: Test Web behavior and build the Vercel entry point
+        if: steps.upstream.outputs.revision != ''
+        working-directory: ${{ runner.temp }}/go-music-dl-candidate
+        run: |
+          set -euo pipefail
+          go test ./ ./internal/web ./cmd/music-dl
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/go-music-dl-web" .
+          "$GITHUB_WORKSPACE/smoke-vercel.sh" "$RUNNER_TEMP/go-music-dl-web"
+
+  deploy:
+    needs: validate
+    if: needs.validate.outputs.revision != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      REVISION: ${{ needs.validate.outputs.revision }}
+      OVERLAY: ${{ needs.validate.outputs.overlay }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - name: Recreate the tested source snapshot
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD:overlay) == "$OVERLAY" ]]
+          git init "$RUNNER_TEMP/go-music-dl-upstream"
+          git -C "$RUNNER_TEMP/go-music-dl-upstream" fetch --depth=1 "$UPSTREAM_URL" "$REVISION"
+          ./prepare-vercel.sh "$RUNNER_TEMP/go-music-dl-upstream" "$REVISION" "$RUNNER_TEMP/go-music-dl-candidate"
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install Vercel CLI
+        run: npm install --prefix "$RUNNER_TEMP/vercel-cli" "vercel@$VERCEL_CLI_VERSION"
+
+      - name: Deploy in the existing Vercel project
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$VERCEL_TOKEN" ]]; then
+            echo '::error::Add the repository Actions secret VERCEL_TOKEN before deploying.'
+            exit 1
+          fi
+          cli="$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel"
+          team="$GITHUB_REPOSITORY_OWNER"
+          printf '::add-mask::%s\n' "$team"
+          domains=$("$cli" api "/v9/projects/$VERCEL_PROJECT/domains" --scope "$team")
+          while IFS= read -r host; do
+            printf '::add-mask::%s\n' "$host"
+          done < <(jq -r '.domains[].name' <<< "$domains")
+          production_host=$(jq -er 'first(.domains[] | select(.verified and .gitBranch == null and .redirect == null and (.name | endswith(".vercel.app")))).name' <<< "$domains")
+          cd "$RUNNER_TEMP/go-music-dl-candidate"
+          "$cli" deploy --prod --yes --archive=tgz --scope "$team" --project "$VERCEL_PROJECT"
+          curl --fail --silent --show-error --retry 4 --max-time 20 "https://$production_host/music/healthz" |
+            jq -e '.app == "go-music-dl" and .status == "ok"' >/dev/null
+
+      - name: Record the deployed source on the vercel branch
+        run: |
+          set -euo pipefail
+          target="$RUNNER_TEMP/go-music-dl-published"
+          if git show-ref --verify --quiet refs/remotes/origin/vercel; then
+            git worktree add --detach "$target" refs/remotes/origin/vercel
+          else
+            git worktree add --detach "$target" HEAD
+            git -C "$target" switch --orphan vercel
+          fi
+          rsync -a --delete --exclude=.git --exclude=.vercel "$RUNNER_TEMP/go-music-dl-candidate/" "$target/"
+          printf '%s\n%s\n' "$REVISION" "$OVERLAY" > "$target/vercel-release.txt"
+          git -C "$target" add --force --all
+          git -C "$target" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Deploy Go Music DL from upstream $REVISION"
+          git push origin "$(git -C "$target" rev-parse HEAD):refs/heads/vercel"

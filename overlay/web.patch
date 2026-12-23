@@ -1,0 +1,56 @@
+diff --git a/internal/web/auth.go b/internal/web/auth.go
+index 8aba99d..4a83216 100644
+--- a/internal/web/auth.go
++++ b/internal/web/auth.go
+@@ -10,6 +10,7 @@ import (
+ 	"fmt"
+ 	"net/http"
+ 	"net/url"
++	"os"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -208,12 +209,16 @@ func validateSessionValue(settings core.WebAuthSettings, value string, now time.
+ 
+ func setAuthCookie(c *gin.Context, value string) {
+ 	c.SetSameSite(http.SameSiteLaxMode)
+-	c.SetCookie(authCookieName, value, int(sessionMaxAge.Seconds()), RoutePrefix, "", c.Request.TLS != nil, true)
++	c.SetCookie(authCookieName, value, int(sessionMaxAge.Seconds()), RoutePrefix, "", authCookieSecure(c), true)
+ }
+ 
+ func clearAuthCookie(c *gin.Context) {
+ 	c.SetSameSite(http.SameSiteLaxMode)
+-	c.SetCookie(authCookieName, "", -1, RoutePrefix, "", c.Request.TLS != nil, true)
++	c.SetCookie(authCookieName, "", -1, RoutePrefix, "", authCookieSecure(c), true)
++}
++
++func authCookieSecure(c *gin.Context) bool {
++	return c.Request.TLS != nil || os.Getenv("VERCEL") == "1"
+ }
+ 
+ func safeAuthRedirectTarget(raw string) string {
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 9bdf598..23fe39a 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -591,6 +591,7 @@ type StartOptions struct {
+ 	DesktopMode       bool
+ 	ListenHost        string
+ 	BasePath          string
++	WrapHandler       func(http.Handler) http.Handler
+ }
+ 
+ func Start(port string, shouldOpenBrowser bool, basePath string) {
+@@ -811,7 +812,11 @@ func StartWithOptions(port string, opts StartOptions) {
+ 	if opts.ShouldOpenBrowser {
+ 		go func() { time.Sleep(500 * time.Millisecond); core.OpenBrowser(urlStr) }()
+ 	}
+-	if err := http.Serve(listener, r); err != nil && !errors.Is(err, http.ErrServerClosed) {
++	var handler http.Handler = r
++	if opts.WrapHandler != nil {
++		handler = opts.WrapHandler(handler)
++	}
++	if err := http.Serve(listener, handler); err != nil && !errors.Is(err, http.ErrServerClosed) {
+ 		fmt.Fprintf(os.Stderr, "Web server stopped with error: %v\n", err)
+ 	}
+ }
