@@ -187,7 +187,7 @@ type modelState struct {
 // 启动 UI 的入口
 func StartUI(initialKeyword string, sources []string, outDir string, withCover bool, withLyrics bool) {
 	// 1. 加载 Cookies
-	core.CM.Load()
+	core.LoadSourceCookies()
 
 	ti := textinput.New()
 	ti.Placeholder = "输入歌名、歌手或粘贴分享链接 (Tab 切换搜歌单)..."
@@ -346,7 +346,7 @@ func (m modelState) updateInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if strings.TrimSpace(val) != "" {
 				m.state = stateLoading
 				// 重新加载 Cookie 以防外部文件变动
-				core.CM.Load()
+				core.LoadSourceCookies()
 				// 清空旧数据
 				m.songs = nil
 				m.playlists = nil
@@ -366,7 +366,7 @@ func (m modelState) updateInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.playlists = nil
 			m.statusMsg = "正在获取每日推荐歌单..."
 			// 重新加载 Cookie 以防外部文件变动
-			core.CM.Load()
+			core.LoadSourceCookies()
 			return m, tea.Batch(m.spinner.Tick, recommendPlaylistsCmd(m.sources))
 		}
 	}
@@ -853,14 +853,27 @@ func searchCmd(keyword string, searchType string, sources []string) tea.Cmd {
 		var wg sync.WaitGroup
 		var mu sync.Mutex
 
-		if isCollectionSearchType(searchType) {
-			search := core.GetPlaylistSearchFunc
-			if searchType == searchTypeAlbum {
-				search = core.GetAlbumSearchFunc
+		if searchType == searchTypeAlbum {
+			albums, failures := core.SearchAlbums(context.Background(), keyword, targetSources)
+			if len(albums) > 0 {
+				return playlistResultMsg(albums)
 			}
+			var messages []string
+			for _, src := range targetSources {
+				if reason := failures[src]; reason != "" {
+					messages = append(messages, core.GetSourceDescription(src)+": "+reason)
+				}
+			}
+			if len(messages) > 0 {
+				return searchErrorMsg(fmt.Errorf("%s", strings.Join(messages, "；")))
+			}
+			return searchErrorMsg(fmt.Errorf("未找到专辑"))
+		}
+
+		if searchType == searchTypePlaylist {
 			var collections []model.Playlist
 			for _, src := range targetSources {
-				fn := search(src)
+				fn := core.GetPlaylistSearchFunc(src)
 				if fn == nil {
 					continue
 				}

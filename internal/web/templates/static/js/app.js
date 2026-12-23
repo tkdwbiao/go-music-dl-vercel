@@ -131,6 +131,7 @@ let webSettings = {
   webdavDirectOnly: false,
   downloadDir: "data/downloads",
   downloadFilenameTemplate: "{name} - {artist}",
+  downloadArtistSeparator: "",
   downloadTipDuration: DEFAULT_DOWNLOAD_TIP_DURATION,
   defaultAudioQuality: DEFAULT_AUDIO_QUALITY,
   audioQualityDefaults: {},
@@ -195,6 +196,7 @@ function normalizeWebSettings(raw) {
     webdavDirectOnly: false,
     downloadDir: "data/downloads",
     downloadFilenameTemplate: "{name} - {artist}",
+    downloadArtistSeparator: "",
     downloadTipDuration: DEFAULT_DOWNLOAD_TIP_DURATION,
     defaultAudioQuality: DEFAULT_AUDIO_QUALITY,
     audioQualityDefaults: {},
@@ -264,6 +266,9 @@ function normalizeWebSettings(raw) {
     raw.downloadFilenameTemplate.trim() !== ""
   ) {
     next.downloadFilenameTemplate = raw.downloadFilenameTemplate.trim();
+  }
+  if (typeof raw.downloadArtistSeparator === "string") {
+    next.downloadArtistSeparator = raw.downloadArtistSeparator;
   }
   if (
     Number.isInteger(raw.downloadTipDuration) &&
@@ -734,17 +739,22 @@ function populateAudioQualityDefaults(preferred) {
       group.appendChild(choice);
     }
     row.appendChild(group);
-    if (!availableOptions.length) {
+    const qqWarning = source === "qq" && audioQualityWarnings.qq;
+    if (qqWarning || !availableOptions.length) {
       const empty = document.createElement("span");
       empty.className = "audio-quality-source-empty";
-      empty.textContent = "当前 Cookie 无可播放音质";
+      empty.textContent = qqWarning || (source === "qq"
+        ? "暂未检测到可用音质，重新登录或重启服务后可重试"
+        : "当前 Cookie 无可播放音质");
       row.appendChild(empty);
     }
     container.appendChild(row);
   }
   const hint = document.getElementById("setting-default-audio-quality-hint");
   if (hint) {
-    const warnings = Object.entries(audioQualityWarnings).map(
+    const warnings = Object.entries(audioQualityWarnings).filter(
+      ([source]) => source !== "qq",
+    ).map(
       ([source, warning]) =>
         `${AUDIO_QUALITY_SOURCE_LABELS[source] || source}：${warning}`,
     );
@@ -1502,6 +1512,18 @@ function readAudioQualityDefaultsFromForm() {
   return defaults;
 }
 
+function updateArtistSeparatorPreview(input) {
+  const separator = input.value;
+  const invalid = /[\\/:*?"<>|\x00-\x1f\x7f-\x9f]/.test(separator) ||
+    Array.from(separator).length > 16;
+  input.setCustomValidity(invalid ? "最多 16 个字符，不能使用文件名禁用字符或控制字符。" : "");
+  const preview = document.getElementById("artist-separator-preview");
+  if (preview) {
+    preview.textContent = invalid ? input.validationMessage :
+      ["周华健", "成龙", "李宗盛"].join(separator || "、");
+  }
+}
+
 function applyWebSettings(settings) {
   const wasAutoSwitchInvalidSourcesEnabled =
     isAutoSwitchInvalidSourcesEnabled();
@@ -1645,6 +1667,18 @@ function applyWebSettings(settings) {
   );
   if (filenameTemplateInput) {
     filenameTemplateInput.value = webSettings.downloadFilenameTemplate;
+  }
+  const separatorInput = document.getElementById("setting-download-artist-separator");
+  if (separatorInput) {
+    separatorInput.value = webSettings.downloadArtistSeparator;
+    separatorInput.oninput = () => updateArtistSeparatorPreview(separatorInput);
+    for (const preset of separatorInput.parentElement.querySelectorAll("[data-separator]")) {
+      preset.onclick = () => {
+        separatorInput.value = preset.dataset.separator;
+        updateArtistSeparatorPreview(separatorInput);
+      };
+    }
+    updateArtistSeparatorPreview(separatorInput);
   }
 
   const downloadTipDurationInput = document.getElementById(
@@ -5900,10 +5934,19 @@ function cookieFromQRLoginResult(result) {
 function handleQRLoginSuccess(result) {
   clearQRLoginPoll();
   const cookie = cookieFromQRLoginResult(result);
+  const source = qrLoginCookieSource(qrLoginState.source);
+  if (source === "qq" && !cookie) {
+    setQRLoginStatus("未收到 QQ 音乐登录凭据，请重新扫码", "error");
+    return;
+  }
   const input = document.getElementById(
-    `cookie-${qrLoginCookieSource(qrLoginState.source)}`,
+    `cookie-${source}`,
   );
   if (input && cookie) input.value = cookie;
+  if (source === "qq") {
+    // Ignore any pending settings response that used the previous login.
+    void refreshConfigQuality(++systemConfigLoadSequence);
+  }
   setQRLoginStatus("登录成功，Cookie 已保存", "success");
   showToast(
     "扫码登录成功",
@@ -7626,6 +7669,12 @@ function syncAITokenSection() {
 }
 
 async function saveCookies() {
+  const separatorInput = document.getElementById("setting-download-artist-separator");
+  if (separatorInput && !separatorInput.checkValidity()) {
+    document.getElementById("settings-tab-download")?.click();
+    separatorInput.reportValidity();
+    return;
+  }
   const webPageSizeInput = document.getElementById("setting-web-page-size");
   const cliPageSizeInput = document.getElementById("setting-cli-page-size");
   const previousSearchFilters = {
@@ -7655,6 +7704,7 @@ async function saveCookies() {
       downloadFilenameTemplate:
         document.getElementById("setting-download-filename-template")?.value ||
         "",
+      downloadArtistSeparator: separatorInput?.value ?? webSettings.downloadArtistSeparator,
       downloadTipDuration: parsePositiveInt(
         document.getElementById("setting-download-tip-duration")?.value,
         DEFAULT_DOWNLOAD_TIP_DURATION,

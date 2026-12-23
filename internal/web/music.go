@@ -942,6 +942,13 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			}
 		} else if len(sources) == 0 && sourcesExplicit {
 			errorMsg = "请至少选择一个搜索源"
+		} else if searchType == "album" {
+			var sourceErrors map[string]string
+			allPlaylists, sourceErrors = core.SearchAlbums(c.Request.Context(), keyword, sources)
+			errorMsg = formatSearchSourceErrors(sources, sourceErrors)
+			if len(allPlaylists) > 0 && len(sourceErrors) == 1 && errorMsg != "" {
+				errorMsg = "部分平台" + errorMsg
+			}
 		} else {
 			var wg sync.WaitGroup
 			var mu sync.Mutex
@@ -973,27 +980,6 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 						} else {
 							mu.Lock()
 							sourceErrors[s] = "该来源不支持歌单搜索"
-							mu.Unlock()
-						}
-					} else if searchType == "album" {
-						fn := core.GetAlbumSearchFunc(s)
-						if fn != nil {
-							res, err := fn(keyword)
-							if err == nil {
-								for i := range res {
-									res[i].Source = s
-								}
-								mu.Lock()
-								allPlaylists = append(allPlaylists, res...)
-								mu.Unlock()
-							} else {
-								mu.Lock()
-								sourceErrors[s] = err.Error()
-								mu.Unlock()
-							}
-						} else {
-							mu.Lock()
-							sourceErrors[s] = "该来源不支持专辑搜索"
 							mu.Unlock()
 						}
 					} else {
@@ -1806,7 +1792,7 @@ func saveWebAssetToLocal(filename string, data []byte) (string, string, error) {
 		targetDir = core.DefaultWebDownloadDir
 	}
 	targetDir = filepath.Clean(targetDir)
-	if err := os.MkdirAll(targetDir, 0755); err != nil {
+	if err := os.MkdirAll(targetDir, core.DownloadDirMode()); err != nil {
 		return "", "", err
 	}
 	savedFilename := utils.SanitizeFilename(strings.TrimSpace(filename))
@@ -1814,7 +1800,7 @@ func saveWebAssetToLocal(filename string, data []byte) (string, string, error) {
 		savedFilename = "download"
 	}
 	savedPath := filepath.Join(targetDir, savedFilename)
-	if err := os.WriteFile(savedPath, data, 0644); err != nil {
+	if err := os.WriteFile(savedPath, data, core.DownloadFileMode()); err != nil {
 		return "", "", err
 	}
 	return savedPath, savedFilename, nil
@@ -1843,7 +1829,7 @@ func saveWebAssetRelativeToLocal(filename string, data []byte) (string, string, 
 	if !isPathInside(targetDir, savedPath) {
 		return "", "", fmt.Errorf("invalid relative filename")
 	}
-	if err := os.MkdirAll(filepath.Dir(savedPath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(savedPath), core.DownloadDirMode()); err != nil {
 		return "", "", err
 	}
 
@@ -1858,7 +1844,7 @@ func saveWebAssetRelativeToLocal(filename string, data []byte) (string, string, 
 		return "", "", err
 	}
 
-	file, err := os.OpenFile(savedPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	file, err := os.OpenFile(savedPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, core.DownloadFileMode())
 	if err != nil {
 		return "", "", err
 	}

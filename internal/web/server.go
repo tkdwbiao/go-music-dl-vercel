@@ -612,7 +612,7 @@ func StartWithOptions(port string, opts StartOptions) {
 	}
 	RoutePrefix = NormalizeBasePath(opts.BasePath)
 	localDownloadAuthBypass.Store(opts.DisableAuth)
-	core.CM.Load()
+	core.LoadSourceCookies()
 	if !opts.DisableAuth {
 		settings, err := core.GetWebAuthSettings()
 		if err != nil {
@@ -660,7 +660,7 @@ func StartWithOptions(port string, opts StartOptions) {
 	})
 
 	videoDir := "data/video_output"
-	_ = os.MkdirAll(videoDir, 0755)
+	_ = os.MkdirAll(videoDir, core.DownloadDirMode())
 
 	api := r.Group(RoutePrefix)
 
@@ -727,7 +727,11 @@ func StartWithOptions(port string, opts StartOptions) {
 	configAPI.POST("/settings", func(c *gin.Context) {
 		// Older clients omit these export preferences.
 		previous := core.GetWebSettings()
-		req := core.WebSettings{GenerateAlbumM3U8: previous.GenerateAlbumM3U8, LyricSaveFormat: previous.LyricSaveFormat}
+		req := core.WebSettings{
+			GenerateAlbumM3U8:       previous.GenerateAlbumM3U8,
+			LyricSaveFormat:         previous.LyricSaveFormat,
+			DownloadArtistSeparator: previous.DownloadArtistSeparator,
+		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid settings payload"})
 			return
