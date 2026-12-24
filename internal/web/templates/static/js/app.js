@@ -9028,16 +9028,18 @@ try {
   if (typeof APlayer === "undefined") {
     throw new Error("APlayer 资源未加载");
   }
+  const compactPlayer = songActionFoldMedia.matches && !document.body.classList.contains("tv-ui");
   ap = new APlayer({
     container: document.getElementById("aplayer"),
     fixed: true,
+    mini: compactPlayer,
     autoplay: false,
     theme: webSettings.accentColor,
     loop: "all",
     order: "list",
     preload: "metadata",
     volume: 0.7,
-    listFolded: false,
+    listFolded: compactPlayer,
     lrcType: 3,
     audio: [],
   });
@@ -9880,12 +9882,8 @@ function ensureAplayerVolumeTooltip(player) {
 function syncPlayerTrackControls() {
   const player = document.querySelector(".aplayer.aplayer-fixed");
   const hasTracks = Boolean(ap?.list?.audios?.length);
+  player?.classList.toggle("is-empty", !hasTracks);
   if (!player) return;
-  const wasEmpty = player.classList.contains("is-empty");
-  player.classList.toggle("is-empty", !hasTracks);
-  if (hasTracks && wasEmpty && songActionFoldMedia.matches && !document.body.classList.contains("tv-ui")) {
-    ap?.setMode?.("normal");
-  }
   ensureAplayerVolumeTooltip(player);
   syncPlayerTrackActions(player);
   syncPlaybackQueueControls(player);
