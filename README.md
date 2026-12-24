@@ -9,7 +9,7 @@
 | `main` | 工作流、Vercel 适配文件和部署说明 | 改工作流请编辑 [sync-vercel.yml](.github/workflows/sync-vercel.yml)。要让应用改动随上游更新保留，请更新 [overlay/](overlay/)。 |
 | `vercel` | 最近一次部署并通过健康检查的完整应用源码 | 在这里查阅上线代码。自动同步会重新生成这个分支。`vercel-release.txt` 第一行记录上游提交，第二行记录适配目录的 Git 标识。 |
 
-[overlay/main.go](overlay/main.go) 负责启动适用于 Vercel 的 Web 服务，[overlay/vercel.json](overlay/vercel.json) 选择 Go 运行环境，[overlay/web.patch](overlay/web.patch) 将必要的适配应用到上游 Web 代码。`vercel` 分支 README 的部署说明由 [docs/vercel-readme.md](docs/vercel-readme.md) 维护。
+[overlay/main.go](overlay/main.go) 负责启动适用于 Vercel 的 Web 服务，[overlay/vercel.json](overlay/vercel.json) 选择 Go 运行环境，[overlay/web.patch](overlay/web.patch) 将后端适配应用到上游代码。手机与桌面布局由 [overlay/frontend/](overlay/frontend/) 维护。`vercel` 分支 README 的部署说明由 [docs/vercel-readme.md](docs/vercel-readme.md) 维护。
 
 ## 自动更新怎么跑
 

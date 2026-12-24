@@ -1,1 +1,2 @@
 overlay/web.patch whitespace=-blank-at-eol,-space-before-tab
+overlay/frontend/templates.patch whitespace=-blank-at-eol,-space-before-tab

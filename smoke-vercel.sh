@@ -17,8 +17,13 @@ fi
 
 login_html=$(curl --fail --silent --show-error --max-time 5 --location "$url/music/setup")
 [[ "$login_html" == *'action="/music/login"'* ]]
+[[ "$login_html" == *'Go Music DL'* ]]
 login_headers=$(curl --fail --silent --show-error --max-time 5 --dump-header - --output /dev/null \
   --data 'username=ci-admin&password=ci-test-password&next=/music' "$url/music/login")
 session=$(printf '%s\n' "$login_headers" | sed -n 's/^Set-Cookie: \(music_dl_session=[^;]*\).*/\1/p')
 [[ -n "$session" ]]
+home_html=$(curl --fail --silent --show-error --max-time 10 --location --cookie "$session" "$url/music")
+[[ "$home_html" == *'web-search-label'* && "$home_html" == *'viewport-fit=cover'* ]]
+style=$(curl --fail --silent --show-error --max-time 5 --cookie "$session" "$url/music/style.css")
+[[ "$style" == *'--web-canvas:'* ]]
 curl --fail --silent --show-error --max-time 5 --cookie "$session" --header 'Accept: application/json' "$url/music/cookies" >/dev/null

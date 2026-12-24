@@ -1,0 +1,90 @@
+--- a/internal/web/templates/partials/search_box.html
++++ b/internal/web/templates/partials/search_box.html
+@@ -1,9 +1,14 @@
+ {{define "search_box"}}
+ <div class="search-box">
+-    <h1 class="brand-title"><a href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener" class="brand-title-link" title="访问 go-music-dl GitHub 仓库"><span class="brand-note" aria-hidden="true">🎵</span><span class="brand-text">music-dl</span></a></h1>
++    <h1 class="brand-title"><a href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener" class="brand-title-link" title="访问 go-music-dl GitHub 仓库"><i class="fa-solid fa-music brand-note" aria-hidden="true"></i><span class="brand-text">Go Music DL</span></a></h1>
+     <form action="{{.Root}}/search" method="get" id="search-form">
+         <input type="hidden" name="page" value="1">
+         <input type="hidden" name="page_size" id="page-size-hidden" value="{{.PageSize}}">
++        <div class="input-group">
++            <input type="text" id="search-keyword" name="q" value="{{.Keyword}}" placeholder="{{.SearchPlaceholder}}" required autocomplete="off">
++            <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span class="web-search-label">搜索</span></button>
++        </div>
++
+         <div class="search-type-switch">
+             <label class="type-option">
+                 <input type="radio" name="type" value="song"
+@@ -23,11 +28,6 @@
+                     onchange="toggleSearchType(this.value)">
+                 <span>专辑搜索</span>
+             </label>
+-        </div>
+-
+-        <div class="input-group">
+-            <input type="text" id="search-keyword" name="q" value="{{.Keyword}}" placeholder="{{.SearchPlaceholder}}" required autocomplete="off">
+-            <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+         </div>
+ 
+         <div class="quick-actions" aria-label="快捷入口">
+@@ -62,7 +62,7 @@
+         <div class="source-selector" id="source-selector" data-selected-sources-explicit="{{ if .SelectedSourcesExplicit }}true{{ else }}false{{ end }}">
+             <div class="source-header">
+                 <button type="button" class="source-collapse-btn" onclick="toggleSourceSelector()" aria-expanded="true" aria-controls="source-grid">
+-                    <span class="source-title">搜索源设置</span>
++                    <span class="source-title">搜索源筛选</span>
+                     <i class="fa-solid fa-chevron-up source-collapse-icon" aria-hidden="true"></i>
+                 </button>
+                 <div class="source-actions">
+--- a/internal/web/templates/pages/index.html
++++ b/internal/web/templates/pages/index.html
+@@ -2,7 +2,7 @@
+ <html lang="zh-CN">
+ <head>
+     <meta charset="UTF-8">
+-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
++    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+     <meta name="referrer" content="no-referrer">
+     <title>music-dl - 聚合搜索与解析</title>
+     <link rel="icon" href="{{.Root}}/icon.png" type="image/png">
+--- a/internal/web/templates/pages/auth.html
++++ b/internal/web/templates/pages/auth.html
+@@ -2,7 +2,7 @@
+ <html lang="zh-CN">
+ <head>
+     <meta charset="UTF-8">
+-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
++    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+     <meta name="referrer" content="no-referrer">
+     <title>{{.Title}}</title>
+     <link rel="icon" href="{{.Root}}/icon.png" type="image/png">
+@@ -13,14 +13,14 @@
+ <main class="auth-shell">
+     <section class="auth-card">
+         <a class="auth-brand" href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener">
+-            <span class="auth-brand-icon">🎵</span>
+-            <span>music-dl</span>
++            <span class="auth-brand-icon" aria-hidden="true"><i class="fa-solid fa-music"></i></span>
++            <span>Go Music DL</span>
+         </a>
+         <h1>{{.Title}}</h1>
+         {{ if eq .Mode "setup" }}
+         <p class="auth-hint">首次打开系统配置需要创建本地管理员账号，用来保护 Cookie 和系统设置。</p>
+         {{ else }}
+-        <p class="auth-hint">请输入本地管理员账号，继续管理 Cookie 和系统设置。</p>
++        <p class="auth-hint">使用管理员账号访问音乐站。</p>
+         {{ end }}
+ 
+         {{ if .Error }}
+--- a/internal/web/templates/static/js/app.js
++++ b/internal/web/templates/static/js/app.js
+@@ -2604,7 +2604,7 @@
+     }
+   } catch (_) {}
+   if (typeof collapsed !== "boolean") {
+-    collapsed = isMobile;
++    collapsed = isMobile || !document.body.classList.contains("tv-ui");
+   }
+   applySourceSelectorCollapsed(selector, collapsed);
+ }

@@ -22,6 +22,12 @@ done
 
 git apply --check "$overlay_dir/web.patch"
 git apply "$overlay_dir/web.patch"
+git apply --check "$overlay_dir/frontend/templates.patch"
+git apply "$overlay_dir/frontend/templates.patch"
+{
+  printf '\n'
+  cat "$overlay_dir/frontend/interface.css"
+} >> internal/web/templates/static/css/style.css
 
 readme=$(mktemp README.XXXXXX)
 {
