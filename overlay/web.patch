@@ -1,3 +1,380 @@
+diff --git a/core/ai_token.go b/core/ai_token.go
+index aa9c643..52359ee 100644
+--- a/core/ai_token.go
++++ b/core/ai_token.go
+@@ -33,7 +33,11 @@ func GenerateAIToken() (string, error) {
+ 
+ // EncryptAIToken 用 SessionSecret 派生密钥加密 token 明文，返回 base64url 密文。
+ func EncryptAIToken(secret, plaintext string) (string, error) {
+-	block, err := aes.NewCipher(deriveAITokenKey(secret))
++	return encryptStoredValue(deriveAITokenKey(secret), plaintext)
++}
++
++func encryptStoredValue(key []byte, plaintext string) (string, error) {
++	block, err := aes.NewCipher(key)
+ 	if err != nil {
+ 		return "", err
+ 	}
+@@ -51,11 +55,15 @@ func EncryptAIToken(secret, plaintext string) (string, error) {
+ 
+ // DecryptAIToken 解密 AITokenEncrypted，返回 token 明文。
+ func DecryptAIToken(secret, encoded string) (string, error) {
++	return decryptStoredValue(deriveAITokenKey(secret), encoded)
++}
++
++func decryptStoredValue(key []byte, encoded string) (string, error) {
+ 	data, err := base64.RawURLEncoding.DecodeString(encoded)
+ 	if err != nil {
+ 		return "", err
+ 	}
+-	block, err := aes.NewCipher(deriveAITokenKey(secret))
++	block, err := aes.NewCipher(key)
+ 	if err != nil {
+ 		return "", err
+ 	}
+@@ -64,7 +72,7 @@ func DecryptAIToken(secret, encoded string) (string, error) {
+ 		return "", err
+ 	}
+ 	if len(data) < gcm.NonceSize() {
+-		return "", errors.New("invalid encrypted token")
++		return "", errors.New("invalid encrypted value")
+ 	}
+ 	nonce, ciphertext := data[:gcm.NonceSize()], data[gcm.NonceSize():]
+ 	plain, err := gcm.Open(nil, nonce, ciphertext, nil)
+diff --git a/core/config_store.go b/core/config_store.go
+index 5c8172c..44785c3 100644
+--- a/core/config_store.go
++++ b/core/config_store.go
+@@ -662,12 +662,13 @@ func normalizeSodaClientDir(dir string) string {
+ // config database is broken or the JSON is corrupt.
+ func GetWebSettingsStrict() (WebSettings, error) {
+ 	settings := defaultWebSettings()
+-	if err := ensureConfigDB(); err != nil {
++	db, err := userStore()
++	if err != nil {
+ 		return settings, err
+ 	}
+ 
+ 	var row configKV
+-	if err := configDB.Where("key = ?", webSettingsKey).Limit(1).Find(&row).Error; err != nil {
++	if err := db.Where("key = ?", webSettingsKey).Limit(1).Find(&row).Error; err != nil {
+ 		return settings, err
+ 	}
+ 	if row.Key == "" {
+@@ -691,7 +692,8 @@ func SaveWebSettings(settings WebSettings) error {
+ 			return err
+ 		}
+ 	}
+-	if err := ensureConfigDB(); err != nil {
++	db, err := userStore()
++	if err != nil {
+ 		return err
+ 	}
+ 
+@@ -710,7 +712,7 @@ func SaveWebSettings(settings WebSettings) error {
+ 		return err
+ 	}
+ 
+-	return configDB.Clauses(clause.OnConflict{
++	return db.Clauses(clause.OnConflict{
+ 		Columns:   []clause.Column{{Name: "key"}},
+ 		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
+ 	}).Create(&configKV{
+@@ -721,12 +723,13 @@ func SaveWebSettings(settings WebSettings) error {
+ 
+ func GetWebAuthSettings() (WebAuthSettings, error) {
+ 	settings := defaultWebAuthSettings()
+-	if err := ensureConfigDB(); err != nil {
++	db, err := userStore()
++	if err != nil {
+ 		return settings, err
+ 	}
+ 
+ 	var row configKV
+-	if err := configDB.Where("key = ?", webAuthSettingsKey).Limit(1).Find(&row).Error; err != nil {
++	if err := db.Where("key = ?", webAuthSettingsKey).Limit(1).Find(&row).Error; err != nil {
+ 		return settings, err
+ 	}
+ 	if row.Key == "" {
+@@ -740,7 +743,8 @@ func GetWebAuthSettings() (WebAuthSettings, error) {
+ }
+ 
+ func SaveWebAuthSettings(settings WebAuthSettings) error {
+-	if err := ensureConfigDB(); err != nil {
++	db, err := userStore()
++	if err != nil {
+ 		return err
+ 	}
+ 
+@@ -750,7 +754,7 @@ func SaveWebAuthSettings(settings WebAuthSettings) error {
+ 		return err
+ 	}
+ 
+-	return configDB.Clauses(clause.OnConflict{
++	return db.Clauses(clause.OnConflict{
+ 		Columns:   []clause.Column{{Name: "key"}},
+ 		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
+ 	}).Create(&configKV{
+@@ -758,3 +762,24 @@ func SaveWebAuthSettings(settings WebAuthSettings) error {
+ 		Value: string(data),
+ 	}).Error
+ }
++
++// InitializeHostedAdmin seeds the hosted database on its first start only.
++func InitializeHostedAdmin(settings WebAuthSettings) error {
++	settings = normalizeWebAuthSettings(settings)
++	auth, err := json.Marshal(settings)
++	if err != nil {
++		return err
++	}
++	web := defaultWebSettings()
++	web.RequireAuth = true
++	preferences, err := json.Marshal(web)
++	if err != nil {
++		return err
++	}
++	return postgresStore.Transaction(func(tx *gorm.DB) error {
++		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&[]configKV{
++			{Key: webAuthSettingsKey, Value: string(auth)},
++			{Key: webSettingsKey, Value: string(preferences)},
++		}).Error
++	})
++}
+diff --git a/core/postgres_cookies.go b/core/postgres_cookies.go
+new file mode 100644
+index 0000000..dc4c53c
+--- /dev/null
++++ b/core/postgres_cookies.go
+@@ -0,0 +1,69 @@
++package core
++
++import (
++	"crypto/sha256"
++	"sort"
++	"strings"
++
++	"gorm.io/gorm"
++	"gorm.io/gorm/clause"
++)
++
++func persistedCookieKey(source string) []byte {
++	sum := sha256.Sum256([]byte("go-music-dl-source-cookie|" + source + "|" + postgresCookieKey))
++	return sum[:]
++}
++
++func (m *CookieManager) ReadStored() (map[string]string, error) {
++	if postgresStore == nil {
++		return m.GetAll(), nil
++	}
++	var rows []cookieEntry
++	if err := postgresStore.Find(&rows).Error; err != nil {
++		return nil, err
++	}
++	cookies := make(map[string]string, len(rows))
++	for _, row := range rows {
++		value, err := decryptStoredValue(persistedCookieKey(row.Source), row.Value)
++		if err != nil {
++			return nil, err
++		}
++		cookies[row.Source] = value
++	}
++	return cookies, nil
++}
++
++func (m *CookieManager) UpdateStored(changes map[string]string) error {
++	if postgresStore == nil {
++		m.SetAll(changes)
++		m.Save()
++		return nil
++	}
++	sources := make([]string, 0, len(changes))
++	for source := range changes {
++		sources = append(sources, source)
++	}
++	sort.Strings(sources)
++	return postgresStore.Transaction(func(tx *gorm.DB) error {
++		for _, source := range sources {
++			value := strings.TrimSpace(changes[source])
++			if value == "" {
++				if err := tx.Delete(&cookieEntry{}, "source = ?", source).Error; err != nil {
++					return err
++				}
++				continue
++			}
++			encrypted, err := encryptStoredValue(persistedCookieKey(source), value)
++			if err != nil {
++				return err
++			}
++			if err := tx.Clauses(clause.OnConflict{
++				Columns:   []clause.Column{{Name: "source"}},
++				DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
++			}).Create(&cookieEntry{Source: source, Value: encrypted}).Error; err != nil {
++				return err
++			}
++		}
++		return nil
++	})
++}
+diff --git a/core/postgres_store.go b/core/postgres_store.go
+new file mode 100644
+index 0000000..1c0b5cd
+--- /dev/null
++++ b/core/postgres_store.go
+@@ -0,0 +1,64 @@
++package core
++
++import (
++	"fmt"
++	"time"
++
++	"gorm.io/driver/postgres"
++	"gorm.io/gorm"
++	"gorm.io/gorm/logger"
++)
++
++var postgresStore *gorm.DB
++var postgresCookieKey string
++
++// OpenPostgresStore is called once by the hosted entry point, before serving.
++func OpenPostgresStore(dsn, cookieKey string) error {
++	db, err := gorm.Open(postgres.New(postgres.Config{
++		DSN:                  dsn,
++		PreferSimpleProtocol: true,
++	}), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
++	if err != nil {
++		return fmt.Errorf("connect to application PostgreSQL: %w", err)
++	}
++	pool, err := db.DB()
++	if err != nil {
++		return err
++	}
++	pool.SetMaxOpenConns(4)
++	pool.SetMaxIdleConns(2)
++	pool.SetConnMaxIdleTime(2 * time.Minute)
++	postgresStore = db
++	postgresCookieKey = cookieKey
++	if err := MigratePostgresStore(&configKV{}, &cookieEntry{}); err != nil {
++		_ = pool.Close()
++		postgresStore = nil
++		postgresCookieKey = ""
++		return fmt.Errorf("initialize application PostgreSQL: %w", err)
++	}
++	return nil
++}
++
++func PostgresStore() *gorm.DB {
++	return postgresStore
++}
++
++func MigratePostgresStore(models ...any) error {
++	return postgresStore.Transaction(func(tx *gorm.DB) error {
++		// Serialize DDL when several fresh function instances start together.
++		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", int64(519042602)).Error; err != nil {
++			return err
++		}
++		return tx.AutoMigrate(models...)
++	})
++}
++
++func userStore() (*gorm.DB, error) {
++	if postgresStore != nil {
++		return postgresStore, nil
++	}
++	if err := ensureConfigDB(); err != nil {
++		return nil, err
++	}
++	return configDB, nil
++}
+diff --git a/core/service.go b/core/service.go
+index a3d591d..16065fc 100644
+--- a/core/service.go
++++ b/core/service.go
+@@ -49,6 +49,9 @@ type CookieManager struct {
+ var CM = &CookieManager{cookies: make(map[string]string)}
+ 
+ func (m *CookieManager) Load() {
++	if postgresStore != nil {
++		return
++	}
+ 	if err := ensureConfigDB(); err != nil {
+ 		return
+ 	}
+@@ -97,6 +100,14 @@ func (m *CookieManager) Save() {
+ }
+ 
+ func (m *CookieManager) Get(source string) string {
++	if postgresStore != nil {
++		var row cookieEntry
++		if err := postgresStore.Where("source = ?", source).Limit(1).Find(&row).Error; err != nil || row.Source == "" {
++			return ""
++		}
++		value, _ := decryptStoredValue(persistedCookieKey(row.Source), row.Value)
++		return value
++	}
+ 	m.mu.RLock()
+ 	defer m.mu.RUnlock()
+ 	return m.cookies[source]
+diff --git a/go.mod b/go.mod
+index abb294a..b721c60 100644
+--- a/go.mod
++++ b/go.mod
+@@ -20,6 +20,7 @@ require (
+ 	golang.org/x/crypto v0.53.0
+ 	golang.org/x/sys v0.46.0
+ 	golang.org/x/text v0.39.0
++	gorm.io/driver/postgres v1.6.0
+ 	gorm.io/gorm v1.31.1
+ )
+ 
+@@ -52,6 +53,10 @@ require (
+ 	github.com/google/uuid v1.6.0 // indirect
+ 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+ 	github.com/inkeliz/go_inkwasm v0.1.23-0.20240519174017-989fbe5b10f6 // indirect
++	github.com/jackc/pgpassfile v1.0.0 // indirect
++	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
++	github.com/jackc/pgx/v5 v5.10.0 // indirect
++	github.com/jackc/puddle/v2 v2.2.2 // indirect
+ 	github.com/jchv/go-winloader v0.0.0-20250406163304-c1995be93bd1 // indirect
+ 	github.com/jinzhu/inflection v1.0.0 // indirect
+ 	github.com/jinzhu/now v1.1.5 // indirect
+diff --git a/go.sum b/go.sum
+index 8a14117..390c6f9 100644
+--- a/go.sum
++++ b/go.sum
+@@ -94,6 +94,16 @@ github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2
+ github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
+ github.com/inkeliz/go_inkwasm v0.1.23-0.20240519174017-989fbe5b10f6 h1:zOY3Po61l43KEg+6p+xxEaSAJlBR4a81HRmxqfVOuyw=
+ github.com/inkeliz/go_inkwasm v0.1.23-0.20240519174017-989fbe5b10f6/go.mod h1:68mLNhLJuUItd5PbLmnwC4H5P6wI3l3l8gGnAvXQq9k=
++github.com/jackc/pgpassfile v1.0.0 h1:/6Hmqy13Ss2zCq62VdNG8tM1wchn8zjSGOBJ6icpsIM=
++github.com/jackc/pgpassfile v1.0.0/go.mod h1:CEx0iS5ambNFdcRtxPj5JhEz+xB6uRky5eyVu/W2HEg=
++github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 h1:iCEnooe7UlwOQYpKFhBabPMi4aNAfoODPEFNiAnClxo=
++github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761/go.mod h1:5TJZWKEWniPve33vlWYSoGYefn3gLQRzjfDlhSJ9ZKM=
++github.com/jackc/pgx/v5 v5.6.0 h1:SWJzexBzPL5jb0GEsrPMLIsi/3jOo7RHlzTjcAeDrPY=
++github.com/jackc/pgx/v5 v5.6.0/go.mod h1:DNZ/vlrUnhWCoFGxHAG8U2ljioxukquj7utPDgtQdTw=
++github.com/jackc/pgx/v5 v5.10.0 h1:VhSvgU2jSli8o3AqIEOTJr7rZwAEUVo4E4XhR94Zfr0=
++github.com/jackc/pgx/v5 v5.10.0/go.mod h1:mal1tBGAFfLHvZzaYh77YS/eC6IX9OWbRV1QIIM0Jn4=
++github.com/jackc/puddle/v2 v2.2.2 h1:PR8nw+E/1w0GLuRFSmiioY6UooMp6KJv0/61nB7icHo=
++github.com/jackc/puddle/v2 v2.2.2/go.mod h1:vriiEXHvEE654aYKXXjOvZM39qJ0q+azkZFrfEOc3H4=
+ github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808 h1:ftnsTqIUH57XQEF+PnXX9++nlHCzdkuB5zbWyMMruZo=
+ github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808/go.mod h1:rWifBlzkgrvd7zUqlfq91sWt3473OikgnglnIILx/Jo=
+ github.com/jchv/go-winloader v0.0.0-20250406163304-c1995be93bd1 h1:njuLRcjAuMKr7kI3D85AXWkw6/+v9PwtV6M6o11sWHQ=
+@@ -155,6 +165,7 @@ github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+
+ github.com/stretchr/objx v0.4.0/go.mod h1:YvHI0jy2hoMjB+UWwv71VJQ9isScKT/TqJzVSSt89Yw=
+ github.com/stretchr/objx v0.5.0/go.mod h1:Yh+to48EsGEfYuaHDzXPcE3xhTkx73EhmCGUpEOglKo=
+ github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UVUgZn+9EI=
++github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
+ github.com/stretchr/testify v1.7.1/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
+ github.com/stretchr/testify v1.8.0/go.mod h1:yNjHg4UonilssWZ8iaSj1OCr/vHnekPRkoO+kdMU+MU=
+ github.com/stretchr/testify v1.8.1/go.mod h1:w2LPCIKwWwSfY2zedu0+kehJoqGctiVI29o6fzry7u4=
+@@ -203,6 +214,8 @@ gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8
+ gopkg.in/yaml.v3 v3.0.0-20200313102051-9f266ea9e77c/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
+ gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
+ gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
++gorm.io/driver/postgres v1.6.0 h1:2dxzU8xJ+ivvqTRph34QX+WrRaJlmfyPqXmoGVjMBa4=
++gorm.io/driver/postgres v1.6.0/go.mod h1:vUw0mrGgrTK+uPHEhAdV4sfFELrByKVGnaVRkXDhtWo=
+ gorm.io/gorm v1.31.1 h1:7CA8FTFz/gRfgqgpeKIBcervUn3xSyPUmr6B2WXJ7kg=
+ gorm.io/gorm v1.31.1/go.mod h1:XyQVbO2k6YkOis7C2437jSit3SsDK72s7n7rsSHd+Gs=
+ modernc.org/cc/v4 v4.27.1 h1:9W30zRlYrefrDV2JE2O8VDtJ1yPGownxciz5rrbQZis=
 diff --git a/internal/web/auth.go b/internal/web/auth.go
 index 8aba99d..4a83216 100644
 --- a/internal/web/auth.go
@@ -29,8 +406,260 @@ index 8aba99d..4a83216 100644
  }
  
  func safeAuthRedirectTarget(raw string) string {
+diff --git a/internal/web/collection.go b/internal/web/collection.go
+index 5b79416..2751b85 100644
+--- a/internal/web/collection.go
++++ b/internal/web/collection.go
+@@ -21,6 +21,14 @@ import (
+ )
+ 
+ var db *gorm.DB
++var localMusicIndexDB *gorm.DB
++
++func localMusicStore() *gorm.DB {
++	if localMusicIndexDB != nil {
++		return localMusicIndexDB
++	}
++	return db
++}
+ 
+ const (
+ 	legacyFavoritesDBFile = "data/favorites.db"
+@@ -190,6 +198,17 @@ func InitDB() {
+ 	if err != nil {
+ 		panic("Failed to connect to SQLite: " + err.Error())
+ 	}
++	if persistent := core.PostgresStore(); persistent != nil {
++		localMusicIndexDB = db
++		if err := localMusicIndexDB.AutoMigrate(&LocalMusicIndex{}); err != nil {
++			panic("Failed to migrate local music index: " + err.Error())
++		}
++		if err := core.MigratePostgresStore(&Collection{}, &SavedSong{}); err != nil {
++			panic("Failed to migrate hosted collections: " + err.Error())
++		}
++		db = persistent
++		return
++	}
+ 
+ 	if err := db.AutoMigrate(&Collection{}, &SavedSong{}, &LocalMusicIndex{}); err != nil {
+ 		panic("Failed to migrate database: " + err.Error())
+@@ -204,13 +223,14 @@ func InitDB() {
+ }
+ 
+ func CloseDB() {
+-	if db != nil {
+-		sqlDB, err := db.DB()
++	if database := localMusicStore(); database != nil {
++		sqlDB, err := database.DB()
+ 		if err == nil {
+ 			sqlDB.Close()
+ 		}
+ 	}
+ 	db = nil
++	localMusicIndexDB = nil
+ 	_ = core.CloseConfigDB()
+ }
+ 
+diff --git a/internal/web/local_music.go b/internal/web/local_music.go
+index e5e12f3..a3df02c 100644
+--- a/internal/web/local_music.go
++++ b/internal/web/local_music.go
+@@ -411,7 +411,7 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
+ 		if pageSize > 50 {
+ 			pageSize = 50
+ 		}
+-		if db == nil {
++		if localMusicStore() == nil {
+ 			c.JSON(http.StatusOK, gin.H{"groups": []interface{}{}, "page": page, "page_size": pageSize, "total": 0, "total_pages": 1})
+ 			return
+ 		}
+@@ -431,12 +431,12 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
+ 			AudioCnt int
+ 		}
+ 
+-		duplicateGroups := db.Model(&LocalMusicIndex{}).
++		duplicateGroups := localMusicStore().Model(&LocalMusicIndex{}).
+ 			Select("name, artist").
+ 			Group("name, artist").
+ 			Having("COUNT(*) > 1")
+ 		var total int64
+-		if err := db.Table("(?) AS duplicate_groups", duplicateGroups).Count(&total).Error; err != nil {
++		if err := localMusicStore().Table("(?) AS duplicate_groups", duplicateGroups).Count(&total).Error; err != nil {
+ 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+ 			return
+ 		}
+@@ -449,7 +449,7 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
+ 		}
+ 
+ 		var rows []dupRow
+-		if err := db.Model(&LocalMusicIndex{}).
++		if err := localMusicStore().Model(&LocalMusicIndex{}).
+ 			Select("name, artist, COUNT(*) as count, MAX(size) as max_size, MAX(CAST(duration AS INTEGER)) as max_br, COUNT(*) as audio_cnt").
+ 			Group("name, artist").
+ 			Having("COUNT(*) > 1").
+@@ -464,7 +464,7 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
+ 		groups := make([]dupGroup, 0, len(rows))
+ 		for _, row := range rows {
+ 			var songs []LocalMusicIndex
+-			db.Where("name = ? AND artist = ?", row.Name, row.Artist).
++			localMusicStore().Where("name = ? AND artist = ?", row.Name, row.Artist).
+ 				Order("size DESC").
+ 				Find(&songs)
+ 
+diff --git a/internal/web/local_music_index.go b/internal/web/local_music_index.go
+index 1dd7a5e..58c5f65 100644
+--- a/internal/web/local_music_index.go
++++ b/internal/web/local_music_index.go
+@@ -102,7 +102,7 @@ func localMusicTrackFromIndexRow(rootAbs string, row *LocalMusicIndex) *localMus
+ // deletions and edits, but unchanged files no longer need tag parsing or a
+ // separate ffprobe process.
+ func hydrateLocalMusicMetaCacheFromIndex(rootAbs string) {
+-	if db == nil || strings.TrimSpace(rootAbs) == "" {
++	if localMusicStore() == nil || strings.TrimSpace(rootAbs) == "" {
+ 		return
+ 	}
+ 	rootAbs = filepath.Clean(rootAbs)
+@@ -122,7 +122,7 @@ func hydrateLocalMusicMetaCacheFromIndex(rootAbs string) {
+ 	lastID := ""
+ 	for {
+ 		var rows []LocalMusicIndex
+-		query := db.Order("id ASC").Limit(batchSize)
++		query := localMusicStore().Order("id ASC").Limit(batchSize)
+ 		if lastID != "" {
+ 			query = query.Where("id > ?", lastID)
+ 		}
+@@ -172,7 +172,7 @@ func localMusicTrackToIndexRow(track *localMusicTrack, scannedAt time.Time) Loca
+ // syncLocalMusicIndex 全量扫描下载目录并把结果 upsert 进索引表，
+ // 同时清扫掉本轮未出现（文件已消失）的行。
+ func syncLocalMusicIndex() error {
+-	if db == nil {
++	if localMusicStore() == nil {
+ 		return nil
+ 	}
+ 	tracks, dir, exists, err := scanLocalMusicTracks()
+@@ -317,7 +317,7 @@ func readLocalIndexPage(query *gorm.DB, root string, offset, limit int) ([]Local
+ 	}
+ 	var removed int64
+ 	for ids := range slices.Chunk(stale, 500) {
+-		result := db.Where("id IN ?", ids).Delete(&LocalMusicIndex{})
++		result := localMusicStore().Where("id IN ?", ids).Delete(&LocalMusicIndex{})
+ 		if result.Error != nil {
+ 			return nil, removed, result.Error
+ 		}
+@@ -327,11 +327,11 @@ func readLocalIndexPage(query *gorm.DB, root string, offset, limit int) ([]Local
+ }
+ 
+ func loadTracksFromIndex(offset int, limit int) ([]*localMusicTrack, int, bool) {
+-	if db == nil {
++	if localMusicStore() == nil {
+ 		return nil, 0, false
+ 	}
+ 	var total int64
+-	if err := db.Model(&LocalMusicIndex{}).Count(&total).Error; err != nil || total == 0 {
++	if err := localMusicStore().Model(&LocalMusicIndex{}).Count(&total).Error; err != nil || total == 0 {
+ 		return nil, 0, false
+ 	}
+ 	if int64(offset) >= total {
+@@ -341,7 +341,7 @@ func loadTracksFromIndex(offset int, limit int) ([]*localMusicTrack, int, bool)
+ 	if err != nil {
+ 		return nil, 0, false
+ 	}
+-	rows, removed, err := readLocalIndexPage(db, root, offset, limit)
++	rows, removed, err := readLocalIndexPage(localMusicStore(), root, offset, limit)
+ 	if err != nil || len(rows) == 0 {
+ 		return nil, 0, false
+ 	}
+@@ -355,7 +355,7 @@ func loadTracksFromIndex(offset int, limit int) ([]*localMusicTrack, int, bool)
+ // syncTracksToIndex writes one completed scan and removes rows that did not
+ // appear in that scan, including the case where the directory is now empty.
+ func syncTracksToIndex(tracks []*localMusicTrack) error {
+-	database := db
++	database := localMusicStore()
+ 	if database == nil {
+ 		return nil
+ 	}
+@@ -381,7 +381,7 @@ func syncTracksToIndex(tracks []*localMusicTrack) error {
+ // An index can temporarily retain rows for files moved outside the download
+ // directory, so checking only the first row makes otherwise valid matches fail.
+ func findLocalMusicMatch(name string, artist string) (*LocalMusicIndex, string, error) {
+-	if db == nil {
++	if localMusicStore() == nil {
+ 		return nil, "", nil
+ 	}
+ 	rootAbs, err := filepath.Abs(localMusicDownloadDir())
+@@ -392,9 +392,9 @@ func findLocalMusicMatch(name string, artist string) (*LocalMusicIndex, string,
+ 	if strings.TrimSpace(name) == "" {
+ 		return nil, "", nil
+ 	}
+-	query := db
++	query := localMusicStore()
+ 	if artist != "" {
+-		query = db.Where("artist = ?", artist)
++		query = localMusicStore().Where("artist = ?", artist)
+ 	}
+ 	// Use a new statement for each lookup so the exact and fuzzy predicates
+ 	// do not accumulate on the same GORM query.
+@@ -424,19 +424,19 @@ func localSearchPattern(text string) string {
+ 
+ // upsertLocalMusicIndexRow 针对单个文件做定向 upsert（上传后用）。
+ func upsertLocalMusicIndexRow(track *localMusicTrack) {
+-	if db == nil || track == nil {
++	if localMusicStore() == nil || track == nil {
+ 		return
+ 	}
+ 	row := localMusicTrackToIndexRow(track, time.Now())
+-	_ = db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error
++	_ = localMusicStore().Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error
+ }
+ 
+ // deleteLocalMusicIndexRow 删除单个索引行（删除文件后用）。
+ func deleteLocalMusicIndexRow(id string) {
+-	if db == nil || strings.TrimSpace(id) == "" {
++	if localMusicStore() == nil || strings.TrimSpace(id) == "" {
+ 		return
+ 	}
+-	_ = db.Delete(&LocalMusicIndex{}, "id = ?", id).Error
++	_ = localMusicStore().Delete(&LocalMusicIndex{}, "id = ?", id).Error
+ }
+ 
+ // localMusicSearchSongs 在索引表里按关键词搜索本地歌曲。对返回的每行做
+@@ -444,7 +444,7 @@ func deleteLocalMusicIndexRow(id string) {
+ // 不会出现在搜索结果里。
+ func localMusicSearchSongs(keyword string, limit int) []model.Song {
+ 	keyword = strings.TrimSpace(keyword)
+-	if keyword == "" || db == nil {
++	if keyword == "" || localMusicStore() == nil {
+ 		return nil
+ 	}
+ 	if limit <= 0 {
+@@ -456,7 +456,7 @@ func localMusicSearchSongs(keyword string, limit int) []model.Song {
+ 		return nil
+ 	}
+ 	like := localSearchPattern(keyword)
+-	query := db.Where("name LIKE ? ESCAPE '!' OR artist LIKE ? ESCAPE '!' OR album LIKE ? ESCAPE '!'", like, like, like)
++	query := localMusicStore().Where("name LIKE ? ESCAPE '!' OR artist LIKE ? ESCAPE '!' OR album LIKE ? ESCAPE '!'", like, like, like)
+ 	rows, _, err := readLocalIndexPage(query, root, 0, limit)
+ 	if err != nil {
+ 		return nil
+diff --git a/internal/web/qr_login.go b/internal/web/qr_login.go
+index c87612b..dcd7465 100644
+--- a/internal/web/qr_login.go
++++ b/internal/web/qr_login.go
+@@ -85,8 +85,10 @@ func RegisterQRLoginRoutes(api *gin.RouterGroup) {
+ 			if cookie != "" {
+ 				cookieSource := qrLoginCookieSource(source)
+ 				result.Cookie = cookie
+-				core.CM.SetAll(map[string]string{cookieSource: cookie})
+-				core.CM.Save()
++				if err := core.CM.UpdateStored(map[string]string{cookieSource: cookie}); err != nil {
++					c.JSON(http.StatusInternalServerError, gin.H{"error": "保存 Cookie 失败"})
++					return
++				}
+ 				if result.Extra == nil {
+ 					result.Extra = make(map[string]string)
+ 				}
 diff --git a/internal/web/server.go b/internal/web/server.go
-index 9bdf598..23fe39a 100644
+index d0dec1b..ba1697d 100644
 --- a/internal/web/server.go
 +++ b/internal/web/server.go
 @@ -591,6 +591,7 @@ type StartOptions struct {
@@ -41,7 +670,32 @@ index 9bdf598..23fe39a 100644
  }
  
  func Start(port string, shouldOpenBrowser bool, basePath string) {
-@@ -811,7 +812,11 @@ func StartWithOptions(port string, opts StartOptions) {
+@@ -704,12 +705,21 @@ func StartWithOptions(port string, opts StartOptions) {
+ 	})
+ 
+ 	configAPI.HEAD("/cookies", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+-	configAPI.GET("/cookies", func(c *gin.Context) { c.JSON(200, core.CM.GetAll()) })
++	configAPI.GET("/cookies", func(c *gin.Context) {
++		cookies, err := core.CM.ReadStored()
++		if err != nil {
++			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取 Cookie 失败"})
++			return
++		}
++		c.JSON(200, cookies)
++	})
+ 	configAPI.POST("/cookies", func(c *gin.Context) {
+ 		var req map[string]string
+ 		if err := c.ShouldBindJSON(&req); err == nil {
+-			core.CM.SetAll(req)
+-			core.CM.Save()
++			if err := core.CM.UpdateStored(req); err != nil {
++				c.JSON(http.StatusInternalServerError, gin.H{"error": "保存 Cookie 失败"})
++				return
++			}
+ 			c.JSON(200, gin.H{"status": "ok"})
+ 			return
+ 		}
+@@ -815,7 +825,11 @@ func StartWithOptions(port string, opts StartOptions) {
  	if opts.ShouldOpenBrowser {
  		go func() { time.Sleep(500 * time.Millisecond); core.OpenBrowser(urlStr) }()
  	}
