@@ -414,7 +414,8 @@ func isSearchPageRequest(c *gin.Context) bool {
 func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist, q string, selected []string, errMsg string, searchType string, playlistLink string, colID string, colName string, isLocalColPage bool, collectionKind string, importCollection *importCollectionMeta) {
 	explicitSourceSelection, _ := c.Get("SelectedSourcesExplicit")
 	selectedSourcesExplicit := explicitSourceSelection == true
-	if !selectedSourcesExplicit && len(selected) > 0 && !isSearchPageRequest(c) {
+	isSearchPage := isSearchPageRequest(c)
+	if !selectedSourcesExplicit && len(selected) > 0 && !isSearchPage {
 		selectedSourcesExplicit = true
 	}
 	useSelectedSources := len(selected) > 0 || selectedSourcesExplicit
@@ -534,6 +535,7 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
 		"PageStart":               pageStartDisplay,
 		"PageEnd":                 pageEnd,
 		"Keyword":                 q,
+		"IsSearchPage":            isSearchPage,
 		"AllSources":              allSrc,
 		"DefaultSources":          defaultSourcesForSearchType(searchType),
 		"SongDefaultSources":      core.GetDefaultSourceNames(),

@@ -1,15 +1,22 @@
 {{define "search_box"}}
-<div class="search-box">
+{{ $showSources := and (ne .SearchType "local_music") (eq .ColID "") (not .IsLocalColPage) }}
+<div class="search-box{{ if .IsSearchPage }} search-results-box{{ end }}">
     <h1 class="brand-title"><a href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener" class="brand-title-link" title="访问 go-music-dl GitHub 仓库"><i class="fa-solid fa-music brand-note" aria-hidden="true"></i><span class="brand-text">Go Music DL</span></a></h1>
     <form action="{{.Root}}/search" method="get" id="search-form">
         <input type="hidden" name="page" value="1">
         <input type="hidden" name="page_size" id="page-size-hidden" value="{{.PageSize}}">
         <div class="input-group">
+            {{ if .IsSearchPage }}
+            <a href="{{.Root}}/" class="results-home-link" aria-label="返回首页" title="返回首页"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
+            {{ end }}
             <input type="text" id="search-keyword" name="q" value="{{.Keyword}}" placeholder="{{.SearchPlaceholder}}" required autocomplete="off">
             <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span class="web-search-label">搜索</span></button>
+            {{ if .IsSearchPage }}
+            <button type="button" class="results-filter-toggle" title="搜索筛选" aria-label="搜索筛选" aria-expanded="false" aria-controls="search-type-switch{{ if $showSources }} source-selector{{ end }}"><i class="fa-solid fa-sliders" aria-hidden="true"></i></button>
+            {{ end }}
         </div>
 
-        <div class="search-type-switch">
+        <div class="search-type-switch" id="search-type-switch">
             <label class="type-option">
                 <input type="radio" name="type" value="song"
                     {{ if or (eq .SearchType "song") (eq .SearchType "local_music") (not .SearchType) }}checked{{ end }}
@@ -57,7 +64,7 @@
         </div>
         {{ end }}
 
-        {{ if and (ne .SearchType "local_music") (eq .ColID "") (not .IsLocalColPage) }}
+        {{ if $showSources }}
         <input type="hidden" name="sources_present" value="1">
         <div class="source-selector" id="source-selector" data-selected-sources-explicit="{{ if .SelectedSourcesExplicit }}true{{ else }}false{{ end }}">
             <div class="source-header">

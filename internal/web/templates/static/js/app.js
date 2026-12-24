@@ -2681,6 +2681,14 @@ function bindSearchForm(root = document) {
   const searchForm = root.querySelector("#search-form");
   if (!searchForm) return;
 
+  const filterToggle = searchForm.querySelector(".results-filter-toggle");
+  if (filterToggle) {
+    filterToggle.onclick = () => {
+      const expanded = filterToggle.getAttribute("aria-expanded") === "true";
+      filterToggle.setAttribute("aria-expanded", String(!expanded));
+    };
+  }
+
   searchForm.onsubmit = async (event) => {
     event.preventDefault();
     if (searchForm.dataset.loading === "1") return;
