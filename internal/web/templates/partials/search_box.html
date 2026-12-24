@@ -12,7 +12,7 @@
             <input type="text" id="search-keyword" name="q" value="{{.Keyword}}" placeholder="{{.SearchPlaceholder}}" required autocomplete="off">
             <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span class="web-search-label">搜索</span></button>
             {{ if .IsSearchPage }}
-            <button type="button" class="results-filter-toggle" title="搜索筛选" aria-label="搜索筛选" aria-expanded="false" aria-controls="search-type-switch{{ if $showSources }} source-selector{{ end }}"><i class="fa-solid fa-sliders" aria-hidden="true"></i></button>
+            <button type="button" class="results-filter-toggle" title="搜索筛选" aria-label="搜索筛选" aria-expanded="false" aria-controls="search-type-switch{{ if $showSources }} source-selector{{ end }}"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span class="web-search-label">筛选</span></button>
             {{ end }}
         </div>
 

@@ -2675,6 +2675,25 @@ function bindBrandTitleInteraction(root = document) {
   });
 }
 
+const mobileResultsMedia = window.matchMedia("(max-width: 768px)");
+
+function syncResultsFilterControls(searchForm, filterToggle) {
+  const controls = [];
+  if (mobileResultsMedia.matches) controls.push("search-type-switch");
+  if (searchForm.querySelector("#source-selector")) controls.push("source-selector");
+  if (controls.length) {
+    filterToggle.setAttribute("aria-controls", controls.join(" "));
+  } else {
+    filterToggle.removeAttribute("aria-controls");
+  }
+}
+
+mobileResultsMedia.addEventListener("change", () => {
+  const searchForm = document.querySelector("#search-form");
+  const filterToggle = searchForm?.querySelector(".results-filter-toggle");
+  if (filterToggle) syncResultsFilterControls(searchForm, filterToggle);
+});
+
 function bindSearchForm(root = document) {
   bindBrandTitleInteraction(root);
   ensureSearchFocusShortcut();
@@ -2683,6 +2702,7 @@ function bindSearchForm(root = document) {
 
   const filterToggle = searchForm.querySelector(".results-filter-toggle");
   if (filterToggle) {
+    syncResultsFilterControls(searchForm, filterToggle);
     filterToggle.onclick = () => {
       const expanded = filterToggle.getAttribute("aria-expanded") === "true";
       filterToggle.setAttribute("aria-expanded", String(!expanded));
