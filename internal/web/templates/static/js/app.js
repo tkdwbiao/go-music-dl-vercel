@@ -2604,7 +2604,7 @@ function initSourceSelectorCollapse(root = document) {
     }
   } catch (_) {}
   if (typeof collapsed !== "boolean") {
-    collapsed = isMobile;
+    collapsed = isMobile || !document.body.classList.contains("tv-ui");
   }
   applySourceSelectorCollapsed(selector, collapsed);
 }

@@ -4250,3 +4250,260 @@ html[data-theme="dark"] .lan-url-code {
 .library-dialog header .modal-close { border: none; background: transparent; cursor: pointer; }
 .library-dialog fieldset button:enabled { background: var(--primary-strong); color: white; }
 .container-download-button + .btn-pill { margin-top: 6px; width: 100%; justify-content: center; }
+
+/* Vercel Web presentation. Keep upstream selectors and interactions intact. */
+:root {
+    --web-canvas: #f3f5f0;
+    --web-panel: #fff;
+    --web-soft: #edf1eb;
+    --web-line: #dbe4db;
+    --web-on-hero: #f3fff1;
+    --web-focus: #277253;
+    --web-gutter: clamp(14px, 4vw, 36px);
+    --web-art: repeating-radial-gradient(circle, transparent 0 12px, rgba(190, 240, 199, .24) 13px 14px, transparent 15px 19px);
+}
+
+html[data-theme="dark"] {
+    --web-canvas: #121a17;
+    --web-panel: #1c2722;
+    --web-soft: #25332c;
+    --web-line: #3b4b42;
+    --web-focus: #8bd3a7;
+}
+
+body:not(.tv-ui) {
+    box-sizing: border-box;
+    background: var(--web-canvas);
+    font-family: "Instrument Sans", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) max(var(--web-gutter), env(safe-area-inset-right))
+        calc(165px + env(safe-area-inset-bottom)) max(var(--web-gutter), env(safe-area-inset-left));
+}
+
+body:not(.tv-ui) .container { max-width: 1140px; }
+body:not(.tv-ui) :is(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid var(--web-focus);
+    outline-offset: 3px;
+}
+
+body:not(.tv-ui) .search-box {
+    padding: 0;
+    margin: 0 0 24px;
+    background: var(--web-panel);
+    border: 1px solid var(--web-line);
+    border-radius: 20px;
+    box-shadow: 0 10px 30px rgba(21, 49, 32, .06);
+    backdrop-filter: none;
+}
+
+body:not(.tv-ui) .brand-title {
+    isolation: isolate;
+    display: flex;
+    align-items: flex-end;
+    min-height: 124px;
+    padding: 20px var(--web-gutter);
+    margin: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    border-radius: 19px 19px 0 0;
+    background: linear-gradient(115deg, #102d24, #17503e 67%, #296b4d);
+    text-align: left;
+    color: var(--web-on-hero);
+    font-size: clamp(2rem, 7.9vw, 4.5rem);
+    line-height: 1;
+    letter-spacing: -.06em;
+}
+
+body:not(.tv-ui) .brand-title::before {
+    content: "";
+    position: absolute;
+    width: clamp(158px, 38vw, 365px);
+    aspect-ratio: 1;
+    right: clamp(-72px, -4vw, -14px);
+    top: 50%;
+    transform: translateY(-50%);
+    background: var(--web-art);
+    border: 1px solid rgba(190, 240, 199, .25);
+    border-radius: 50%;
+    mask-image: linear-gradient(90deg, transparent, #000 52%);
+    z-index: -1;
+    pointer-events: none;
+}
+
+body:not(.tv-ui) .brand-title-link { padding: 0; gap: .36em; border-radius: 6px; }
+body:not(.tv-ui) .brand-title-link:hover { background: transparent; box-shadow: none; }
+body:not(.tv-ui) .brand-title-link::after { display: none; }
+body:not(.tv-ui) .brand-text { background: none; -webkit-text-fill-color: currentColor; }
+body:not(.tv-ui) .brand-note { color: #9de0ae; font-size: .55em; }
+
+body:not(.tv-ui) #search-form { padding: 16px var(--web-gutter) 14px; }
+body:not(.tv-ui) .input-group { flex-direction: row; gap: 8px; margin-bottom: 11px; }
+body:not(.tv-ui) .input-group #search-keyword,
+body.auth-page .auth-field input {
+    box-sizing: border-box;
+    min-height: 48px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--web-line);
+    background: var(--web-soft);
+    color: var(--text-main);
+    font-size: 16px;
+}
+
+body:not(.tv-ui) .input-group .search-btn,
+body.auth-page .auth-submit {
+    width: auto;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0 15px;
+    border-radius: 12px;
+    background: #16543c;
+    color: #fff;
+    box-shadow: none;
+}
+body:not(.tv-ui) .input-group .search-btn { display: inline-flex; justify-content: center; align-items: center; }
+body:not(.tv-ui) .web-search-label { display: none; }
+
+body:not(.tv-ui) .search-type-switch { justify-content: flex-start; gap: 4px; margin: 0 0 14px; }
+body:not(.tv-ui) .type-option { position: relative; min-width: 0; }
+body:not(.tv-ui) .type-option input,
+body:not(.tv-ui) .source-checkbox {
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+body:not(.tv-ui) .type-option span {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 9px;
+}
+body:not(.tv-ui) .type-option input:checked + span { background: var(--web-soft); color: var(--web-focus); }
+body:not(.tv-ui) .type-option input:focus-visible + span,
+body:not(.tv-ui) .source-checkbox:focus-visible + .source-card { outline: 2px solid var(--web-focus); outline-offset: 2px; }
+
+body:not(.tv-ui) .quick-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+    margin-bottom: 14px;
+}
+body:not(.tv-ui) .quick-actions .btn-pill {
+    min-width: 0;
+    min-height: 53px;
+    justify-content: center;
+    flex-direction: column;
+    box-shadow: none;
+    border: 1px solid var(--web-line);
+    border-radius: 11px;
+    background: var(--web-panel);
+    color: var(--text-main);
+    padding: 7px 3px;
+    font-size: 12px;
+}
+body:not(.tv-ui) .quick-actions .btn-pill i { color: var(--web-focus); }
+body:not(.tv-ui) .quick-actions .btn-pill:hover { background: var(--web-soft); }
+
+body:not(.tv-ui) .source-selector { border-top: 1px solid var(--web-line); padding-top: 5px; }
+body:not(.tv-ui) .source-header { border-color: var(--web-line); }
+body:not(.tv-ui) .source-collapse-btn,
+body:not(.tv-ui) .source-actions .ctrl-btn { min-height: 42px; }
+body:not(.tv-ui) .source-selector.is-collapsed .source-actions { display: none; }
+body:not(.tv-ui) .source-option { position: relative; }
+body:not(.tv-ui) .source-card { border: 1px solid var(--web-line); background: var(--web-panel); border-radius: 10px; }
+body:not(.tv-ui) .source-checkbox:checked + .source-card { background: var(--web-soft); box-shadow: none; border-color: var(--primary-color); }
+body:not(.tv-ui) .source-name { color: var(--text-main); }
+body:not(.tv-ui) .source-checkbox:checked + .source-card .source-name { color: var(--web-focus); }
+
+body:not(.tv-ui) :is(.category-panel, .category-current-bar, .playlist-tabs-panel) {
+    margin-inline: 0;
+    border: 1px solid var(--web-line);
+    background: var(--web-panel);
+    box-shadow: none;
+}
+body:not(.tv-ui) .playlist-grid-container { padding-inline: 0; }
+body:not(.tv-ui) .playlist-card { border-radius: 14px; border: 1px solid var(--web-line); box-shadow: none; background: var(--web-panel); }
+body:not(.tv-ui) .list-header { margin-inline: 0; }
+body:not(.tv-ui) .no-results { padding: 40px 10px; }
+
+body:not(.tv-ui) .result-list {
+    padding: 0;
+    gap: 0;
+    border: 1px solid var(--web-line);
+    border-radius: 16px;
+    background: var(--web-panel);
+}
+body:not(.tv-ui) .result-list > .song-card {
+    margin: 0;
+    padding: 10px;
+    border-radius: 0;
+    border: 0;
+    border-bottom: 1px solid var(--web-line);
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+}
+body:not(.tv-ui) .result-list > .song-card:first-child { border-radius: 15px 15px 0 0; }
+body:not(.tv-ui) .result-list > .song-card:last-child { border-radius: 0 0 15px 15px; border-bottom: 0; }
+body:not(.tv-ui) .result-list > .song-card:only-child { border-radius: 15px; }
+body:not(.tv-ui) .result-list > .song-card:is(.playing-active, .selected) { background: var(--web-soft); }
+body:not(.tv-ui) .song-info h3 { font-weight: 700; }
+body:not(.tv-ui) .cover-wrapper { border-radius: 9px; background: var(--web-soft); }
+body:not(.tv-ui) .song-card .btn-play { background: var(--web-soft); color: var(--web-focus); border: 1px solid var(--web-line); }
+body:not(.tv-ui) .song-card .btn-play:hover { background: #16543c; color: white; }
+
+body:not(.tv-ui) .rt-btn { border: 1px solid var(--web-line); background: var(--web-panel); box-shadow: none; }
+body:not(.tv-ui) .aplayer.aplayer-fixed .aplayer-body {
+    background: var(--web-panel) !important;
+    border-top: 1px solid var(--web-line) !important;
+    box-shadow: 0 -7px 30px rgba(21, 49, 32, .12);
+}
+body:not(.tv-ui) .aplayer.aplayer-fixed .aplayer-list { background: var(--web-panel); border-color: var(--web-line); }
+
+body.auth-page {
+    min-height: 100dvh;
+    justify-content: center;
+    padding: max(16px, env(safe-area-inset-top)) var(--web-gutter) max(16px, env(safe-area-inset-bottom));
+    background: radial-gradient(ellipse at 75% 0%, #d8e8d8 0, var(--web-canvas) 57%);
+}
+body.auth-page .auth-shell { max-width: 440px; }
+body.auth-page .auth-card {
+    padding: clamp(22px, 6vw, 40px);
+    border: 1px solid var(--web-line);
+    border-radius: 22px;
+    background: var(--web-panel);
+    box-shadow: 0 20px 55px rgba(21, 49, 32, .1);
+    backdrop-filter: none;
+}
+body.auth-page .auth-brand { color: var(--web-focus); margin-bottom: 22px; }
+body.auth-page .auth-brand-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--web-soft); font-size: 15px; }
+body.auth-page .auth-card h1 { color: var(--text-main); background: none; -webkit-text-fill-color: currentColor; }
+body.auth-page .auth-submit { width: 100%; }
+
+@media (min-width: 769px) {
+    body:not(.tv-ui) { padding-top: 34px; }
+    body:not(.tv-ui) .container { width: calc(100% - 56px); }
+    body:not(.tv-ui) .brand-title { min-height: 200px; padding-block: 35px; }
+    body:not(.tv-ui) #search-form { padding-block: 22px 18px; }
+    body:not(.tv-ui) .input-group .search-btn { gap: 8px; padding: 0 23px; }
+    body:not(.tv-ui) .web-search-label { display: inline; }
+    body:not(.tv-ui) .quick-actions { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    body:not(.tv-ui) .quick-actions .btn-pill { min-height: 45px; flex-direction: row; padding: 7px; font-size: 13px; }
+    body:not(.tv-ui) .result-list > .song-card { padding: 12px 16px; }
+}
+
+@media (max-width: 768px) {
+    body:not(.tv-ui) .song-card .actions { grid-template-columns: repeat(3, 44px); grid-auto-rows: 44px; gap: 5px; }
+    body:not(.tv-ui) .song-card .actions .btn-circle { width: 44px; height: 44px; }
+    body:not(.tv-ui) .aplayer.aplayer-fixed { transform: translateY(calc(-8px - env(safe-area-inset-bottom))); }
+}
+
+@media (max-width: 420px) {
+    body:not(.tv-ui) .song-card .actions { grid-template-columns: repeat(auto-fit, 44px); }
+    body:not(.tv-ui) .song-card .cover-wrapper { width: 46px; height: 46px; }
+}
