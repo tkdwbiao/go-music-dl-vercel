@@ -111,6 +111,35 @@ body:not(.tv-ui) .input-group .search-btn { display: inline-flex; justify-conten
 body:not(.tv-ui) .web-search-label { display: none; }
 .results-home-link, .results-filter-toggle { display: none; }
 
+body:not(.tv-ui) .search-results-box { margin-bottom: 12px; border-radius: 14px; }
+body:not(.tv-ui) .search-results-box :is(.brand-title, .quick-actions) { display: none; }
+body:not(.tv-ui) .search-results-box .input-group { margin-bottom: 0; }
+body:not(.tv-ui) .search-results-box :is(.results-home-link, .results-filter-toggle) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 0;
+    border: 1px solid var(--web-line);
+    border-radius: 10px;
+    background: var(--web-panel);
+    color: var(--web-focus);
+    font-size: 16px;
+    text-decoration: none;
+    cursor: pointer;
+}
+body:not(.tv-ui) .search-results-box .results-filter-toggle[aria-expanded="true"] {
+    background: var(--web-soft);
+    border-color: var(--web-focus);
+}
+body:not(.tv-ui) .search-results-box .input-group:not(:has(.results-filter-toggle[aria-expanded="true"]))
+    ~ .source-selector { display: none; }
+body:not(.tv-ui) .search-results-box .source-header { justify-content: flex-end; }
+body:not(.tv-ui) .search-results-box .source-collapse-btn { display: none; }
+
 body:not(.tv-ui) .search-type-switch { justify-content: flex-start; gap: 4px; margin: 0 0 14px; }
 body:not(.tv-ui) .type-option { position: relative; min-width: 0; }
 body:not(.tv-ui) .type-option input,
@@ -162,6 +191,8 @@ body:not(.tv-ui) .source-header { border-color: var(--web-line); }
 body:not(.tv-ui) .source-collapse-btn,
 body:not(.tv-ui) .source-actions .ctrl-btn { min-height: 42px; }
 body:not(.tv-ui) .source-selector.is-collapsed .source-actions { display: none; }
+body:not(.tv-ui) .search-results-box .source-selector .source-actions { display: flex; }
+body:not(.tv-ui) .search-results-box .source-selector .source-grid { display: grid; }
 body:not(.tv-ui) .source-option { position: relative; }
 body:not(.tv-ui) .source-card { border: 1px solid var(--web-line); background: var(--web-panel); border-radius: 10px; }
 body:not(.tv-ui) .source-checkbox:checked + .source-card { background: var(--web-soft); box-shadow: none; border-color: var(--primary-color); }
@@ -243,44 +274,41 @@ body.auth-page .auth-submit { width: 100%; }
     body:not(.tv-ui) .quick-actions { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     body:not(.tv-ui) .quick-actions .btn-pill { min-height: 45px; flex-direction: row; padding: 7px; font-size: 13px; }
     body:not(.tv-ui) .result-list > .song-card { padding: 12px 16px; }
+
+    body:not(.tv-ui) .search-results-box #search-form {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px 16px;
+        padding: 12px 16px;
+    }
+    body:not(.tv-ui) .search-results-box .input-group .search-btn { padding-inline: 12px; }
+    body:not(.tv-ui) .search-results-box .results-filter-toggle { gap: 6px; padding-inline: 10px; font-size: 14px; }
+    body:not(.tv-ui) .search-results-box .results-filter-toggle:not([aria-controls]) { display: none; }
+    body:not(.tv-ui) .search-results-box .search-type-switch {
+        margin: 0;
+        padding: 3px;
+        border: 1px solid var(--web-line);
+        border-radius: 11px;
+        background: var(--web-soft);
+        flex-wrap: nowrap;
+    }
+    body:not(.tv-ui) .search-results-box .type-option span { min-height: 38px; padding-inline: 8px; font-size: 13px; }
+    body:not(.tv-ui) .search-results-box .type-option input:checked + span { background: var(--web-panel); }
+    body:not(.tv-ui) .search-results-box :is(.error-msg, .source-selector) { grid-column: 1 / -1; margin: 0; }
 }
 
 @media (max-width: 768px) {
-    body:not(.tv-ui) .search-results-box { margin-bottom: 12px; border-radius: 14px; }
-    body:not(.tv-ui) .search-results-box :is(.brand-title, .quick-actions) { display: none; }
     body:not(.tv-ui) .search-results-box #search-form { padding: 8px; }
-    body:not(.tv-ui) .search-results-box .input-group { margin-bottom: 0; gap: 5px; }
+    body:not(.tv-ui) .search-results-box .input-group { gap: 5px; }
     body:not(.tv-ui) .search-results-box .input-group :is(#search-keyword, .search-btn) { min-height: 44px; }
     body:not(.tv-ui) .search-results-box #search-keyword { padding-inline: 9px; }
     body:not(.tv-ui) .search-results-box .search-btn { min-width: 44px; padding-inline: 0; }
-    body:not(.tv-ui) .search-results-box :is(.results-home-link, .results-filter-toggle) {
-        display: grid;
-        place-items: center;
-        flex: 0 0 44px;
-        min-height: 44px;
-        box-sizing: border-box;
-        padding: 0;
-        border: 1px solid var(--web-line);
-        border-radius: 10px;
-        background: var(--web-panel);
-        color: var(--web-focus);
-        font-size: 16px;
-        text-decoration: none;
-        cursor: pointer;
-    }
-    body:not(.tv-ui) .search-results-box .results-filter-toggle[aria-expanded="true"] {
-        background: var(--web-soft);
-        border-color: var(--web-focus);
-    }
     body:not(.tv-ui) .search-results-box .input-group:not(:has(.results-filter-toggle[aria-expanded="true"]))
-        ~ :is(.search-type-switch, .source-selector) { display: none; }
+        ~ .search-type-switch { display: none; }
     body:not(.tv-ui) .search-results-box .search-type-switch { margin: 8px 0; }
     body:not(.tv-ui) .search-results-box .type-option span { padding-inline: 8px; }
     body:not(.tv-ui) .search-results-box .error-msg { margin: 8px 0 0; }
-    body:not(.tv-ui) .search-results-box .source-header { justify-content: flex-end; }
-    body:not(.tv-ui) .search-results-box .source-collapse-btn { display: none; }
-    body:not(.tv-ui) .search-results-box .source-selector .source-actions { display: flex; }
-    body:not(.tv-ui) .search-results-box .source-selector .source-grid { display: grid; }
 
     body:not(.tv-ui) .song-card .actions { grid-template-columns: repeat(3, 44px); grid-auto-rows: 44px; gap: 5px; }
     body:not(.tv-ui) .song-card .actions .btn-circle { width: 44px; height: 44px; }

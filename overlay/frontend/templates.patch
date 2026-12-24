@@ -65,7 +65,7 @@ index 273feb7..81308df 100644
      <title>music-dl - 聚合搜索与解析</title>
      <link rel="icon" href="{{.Root}}/icon.png" type="image/png">
 diff --git a/internal/web/templates/partials/search_box.html b/internal/web/templates/partials/search_box.html
-index 75759f3..b645127 100644
+index 75759f3..5b344ab 100644
 --- a/internal/web/templates/partials/search_box.html
 +++ b/internal/web/templates/partials/search_box.html
 @@ -1,10 +1,22 @@
@@ -86,7 +86,7 @@ index 75759f3..b645127 100644
 +            <input type="text" id="search-keyword" name="q" value="{{.Keyword}}" placeholder="{{.SearchPlaceholder}}" required autocomplete="off">
 +            <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span class="web-search-label">搜索</span></button>
 +            {{ if .IsSearchPage }}
-+            <button type="button" class="results-filter-toggle" title="搜索筛选" aria-label="搜索筛选" aria-expanded="false" aria-controls="search-type-switch{{ if $showSources }} source-selector{{ end }}"><i class="fa-solid fa-sliders" aria-hidden="true"></i></button>
++            <button type="button" class="results-filter-toggle" title="搜索筛选" aria-label="搜索筛选" aria-expanded="false" aria-controls="search-type-switch{{ if $showSources }} source-selector{{ end }}"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span class="web-search-label">筛选</span></button>
 +            {{ end }}
 +        </div>
 +
@@ -122,7 +122,7 @@ index 75759f3..b645127 100644
                  </button>
                  <div class="source-actions">
 diff --git a/internal/web/templates/static/js/app.js b/internal/web/templates/static/js/app.js
-index e13981c..f5051e6 100644
+index e13981c..9ac0ec9 100644
 --- a/internal/web/templates/static/js/app.js
 +++ b/internal/web/templates/static/js/app.js
 @@ -2604,7 +2604,7 @@ function initSourceSelectorCollapse(root = document) {
@@ -134,12 +134,38 @@ index e13981c..f5051e6 100644
    }
    applySourceSelectorCollapsed(selector, collapsed);
  }
-@@ -2681,6 +2681,14 @@ function bindSearchForm(root = document) {
+@@ -2675,12 +2675,40 @@ function bindBrandTitleInteraction(root = document) {
+   });
+ }
+ 
++const mobileResultsMedia = window.matchMedia("(max-width: 768px)");
++
++function syncResultsFilterControls(searchForm, filterToggle) {
++  const controls = [];
++  if (mobileResultsMedia.matches) controls.push("search-type-switch");
++  if (searchForm.querySelector("#source-selector")) controls.push("source-selector");
++  if (controls.length) {
++    filterToggle.setAttribute("aria-controls", controls.join(" "));
++  } else {
++    filterToggle.removeAttribute("aria-controls");
++  }
++}
++
++mobileResultsMedia.addEventListener("change", () => {
++  const searchForm = document.querySelector("#search-form");
++  const filterToggle = searchForm?.querySelector(".results-filter-toggle");
++  if (filterToggle) syncResultsFilterControls(searchForm, filterToggle);
++});
++
+ function bindSearchForm(root = document) {
+   bindBrandTitleInteraction(root);
+   ensureSearchFocusShortcut();
    const searchForm = root.querySelector("#search-form");
    if (!searchForm) return;
  
 +  const filterToggle = searchForm.querySelector(".results-filter-toggle");
 +  if (filterToggle) {
++    syncResultsFilterControls(searchForm, filterToggle);
 +    filterToggle.onclick = () => {
 +      const expanded = filterToggle.getAttribute("aria-expanded") === "true";
 +      filterToggle.setAttribute("aria-expanded", String(!expanded));
@@ -149,7 +175,7 @@ index e13981c..f5051e6 100644
    searchForm.onsubmit = async (event) => {
      event.preventDefault();
      if (searchForm.dataset.loading === "1") return;
-@@ -2766,7 +2774,7 @@ function bindSongCardCovers(root = document) {
+@@ -2766,7 +2794,7 @@ function bindSongCardCovers(root = document) {
  
  const songActionFoldMedia = window.matchMedia("(max-width: 768px)");
  const refreshSongActionFolds = () => {
@@ -158,7 +184,7 @@ index e13981c..f5051e6 100644
    document.querySelectorAll(".song-card").forEach(ensureSongActionFold);
  };
  if (typeof songActionFoldMedia.addEventListener === "function") {
-@@ -2775,10 +2783,37 @@ if (typeof songActionFoldMedia.addEventListener === "function") {
+@@ -2775,10 +2803,37 @@ if (typeof songActionFoldMedia.addEventListener === "function") {
    songActionFoldMedia.addListener(refreshSongActionFolds);
  }
  
@@ -196,7 +222,7 @@ index e13981c..f5051e6 100644
    let moreActions = actions.querySelector(".mobile-more-actions");
    if (!moreActions) {
      moreActions = document.createElement("div");
-@@ -9001,16 +9036,18 @@ try {
+@@ -9001,16 +9056,18 @@ try {
    if (typeof APlayer === "undefined") {
      throw new Error("APlayer 资源未加载");
    }
