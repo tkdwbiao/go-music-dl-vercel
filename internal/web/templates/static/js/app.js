@@ -2766,7 +2766,7 @@ function bindSongCardCovers(root = document) {
 
 const songActionFoldMedia = window.matchMedia("(max-width: 768px)");
 const refreshSongActionFolds = () => {
-  if (!songActionFoldMedia.matches) return;
+  closeSongActionMenus();
   document.querySelectorAll(".song-card").forEach(ensureSongActionFold);
 };
 if (typeof songActionFoldMedia.addEventListener === "function") {
@@ -2775,9 +2775,36 @@ if (typeof songActionFoldMedia.addEventListener === "function") {
   songActionFoldMedia.addListener(refreshSongActionFolds);
 }
 
+const compactActionPositions = new WeakMap();
+
 function ensureSongActionFold(card) {
   const actions = card?.querySelector(".actions");
   if (!actions) return;
+
+  const menu = actions.querySelector(".action-more-menu");
+  if (menu && !document.body.classList.contains("tv-ui")) {
+    const compact = songActionFoldMedia.matches;
+    card.classList.toggle("compact-song-row", compact);
+    if (compact) {
+      const secondary = actions.querySelectorAll(
+        ":scope > .btn-primary-download, :scope > .btn-switch, :scope > .btn-fav, :scope > .btn-reveal-local",
+      );
+      secondary.forEach((button) => {
+        const position = document.createComment("desktop song action");
+        button.before(position);
+        compactActionPositions.set(button, position);
+      });
+      menu.prepend(...secondary);
+    } else {
+      Array.from(menu.children).forEach((button) => {
+        const position = compactActionPositions.get(button);
+        if (!position) return;
+        position.replaceWith(button);
+        compactActionPositions.delete(button);
+      });
+    }
+    return;
+  }
 
   let moreActions = actions.querySelector(".mobile-more-actions");
   if (!moreActions) {
@@ -9853,8 +9880,12 @@ function ensureAplayerVolumeTooltip(player) {
 function syncPlayerTrackControls() {
   const player = document.querySelector(".aplayer.aplayer-fixed");
   const hasTracks = Boolean(ap?.list?.audios?.length);
-  player?.classList.toggle("is-empty", !hasTracks);
   if (!player) return;
+  const wasEmpty = player.classList.contains("is-empty");
+  player.classList.toggle("is-empty", !hasTracks);
+  if (hasTracks && wasEmpty && songActionFoldMedia.matches && !document.body.classList.contains("tv-ui")) {
+    ap?.setMode?.("normal");
+  }
   ensureAplayerVolumeTooltip(player);
   syncPlayerTrackActions(player);
   syncPlaybackQueueControls(player);
