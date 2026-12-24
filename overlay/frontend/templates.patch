@@ -1,53 +1,27 @@
---- a/internal/web/templates/partials/search_box.html
-+++ b/internal/web/templates/partials/search_box.html
-@@ -1,9 +1,14 @@
- {{define "search_box"}}
- <div class="search-box">
--    <h1 class="brand-title"><a href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener" class="brand-title-link" title="访问 go-music-dl GitHub 仓库"><span class="brand-note" aria-hidden="true">🎵</span><span class="brand-text">music-dl</span></a></h1>
-+    <h1 class="brand-title"><a href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener" class="brand-title-link" title="访问 go-music-dl GitHub 仓库"><i class="fa-solid fa-music brand-note" aria-hidden="true"></i><span class="brand-text">Go Music DL</span></a></h1>
-     <form action="{{.Root}}/search" method="get" id="search-form">
-         <input type="hidden" name="page" value="1">
-         <input type="hidden" name="page_size" id="page-size-hidden" value="{{.PageSize}}">
-+        <div class="input-group">
-+            <input type="text" id="search-keyword" name="q" value="{{.Keyword}}" placeholder="{{.SearchPlaceholder}}" required autocomplete="off">
-+            <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span class="web-search-label">搜索</span></button>
-+        </div>
-+
-         <div class="search-type-switch">
-             <label class="type-option">
-                 <input type="radio" name="type" value="song"
-@@ -23,11 +28,6 @@
-                     onchange="toggleSearchType(this.value)">
-                 <span>专辑搜索</span>
-             </label>
--        </div>
--
--        <div class="input-group">
--            <input type="text" id="search-keyword" name="q" value="{{.Keyword}}" placeholder="{{.SearchPlaceholder}}" required autocomplete="off">
--            <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
-         </div>
- 
-         <div class="quick-actions" aria-label="快捷入口">
-@@ -62,7 +62,7 @@
-         <div class="source-selector" id="source-selector" data-selected-sources-explicit="{{ if .SelectedSourcesExplicit }}true{{ else }}false{{ end }}">
-             <div class="source-header">
-                 <button type="button" class="source-collapse-btn" onclick="toggleSourceSelector()" aria-expanded="true" aria-controls="source-grid">
--                    <span class="source-title">搜索源设置</span>
-+                    <span class="source-title">搜索源筛选</span>
-                     <i class="fa-solid fa-chevron-up source-collapse-icon" aria-hidden="true"></i>
-                 </button>
-                 <div class="source-actions">
---- a/internal/web/templates/pages/index.html
-+++ b/internal/web/templates/pages/index.html
-@@ -2,7 +2,7 @@
- <html lang="zh-CN">
- <head>
-     <meta charset="UTF-8">
--    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-     <meta name="referrer" content="no-referrer">
-     <title>music-dl - 聚合搜索与解析</title>
-     <link rel="icon" href="{{.Root}}/icon.png" type="image/png">
+diff --git a/internal/web/server.go b/internal/web/server.go
+index d0dec1b..0b016ae 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -414,7 +414,8 @@ func isSearchPageRequest(c *gin.Context) bool {
+ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist, q string, selected []string, errMsg string, searchType string, playlistLink string, colID string, colName string, isLocalColPage bool, collectionKind string, importCollection *importCollectionMeta) {
+ 	explicitSourceSelection, _ := c.Get("SelectedSourcesExplicit")
+ 	selectedSourcesExplicit := explicitSourceSelection == true
+-	if !selectedSourcesExplicit && len(selected) > 0 && !isSearchPageRequest(c) {
++	isSearchPage := isSearchPageRequest(c)
++	if !selectedSourcesExplicit && len(selected) > 0 && !isSearchPage {
+ 		selectedSourcesExplicit = true
+ 	}
+ 	useSelectedSources := len(selected) > 0 || selectedSourcesExplicit
+@@ -534,6 +535,7 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
+ 		"PageStart":               pageStartDisplay,
+ 		"PageEnd":                 pageEnd,
+ 		"Keyword":                 q,
++		"IsSearchPage":            isSearchPage,
+ 		"AllSources":              allSrc,
+ 		"DefaultSources":          defaultSourcesForSearchType(searchType),
+ 		"SongDefaultSources":      core.GetDefaultSourceNames(),
+diff --git a/internal/web/templates/pages/auth.html b/internal/web/templates/pages/auth.html
+index b05ae42..dffbb6a 100644
 --- a/internal/web/templates/pages/auth.html
 +++ b/internal/web/templates/pages/auth.html
 @@ -2,7 +2,7 @@
@@ -77,9 +51,81 @@
          {{ end }}
  
          {{ if .Error }}
+diff --git a/internal/web/templates/pages/index.html b/internal/web/templates/pages/index.html
+index 273feb7..81308df 100644
+--- a/internal/web/templates/pages/index.html
++++ b/internal/web/templates/pages/index.html
+@@ -2,7 +2,7 @@
+ <html lang="zh-CN">
+ <head>
+     <meta charset="UTF-8">
+-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
++    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+     <meta name="referrer" content="no-referrer">
+     <title>music-dl - 聚合搜索与解析</title>
+     <link rel="icon" href="{{.Root}}/icon.png" type="image/png">
+diff --git a/internal/web/templates/partials/search_box.html b/internal/web/templates/partials/search_box.html
+index 75759f3..b645127 100644
+--- a/internal/web/templates/partials/search_box.html
++++ b/internal/web/templates/partials/search_box.html
+@@ -1,10 +1,22 @@
+ {{define "search_box"}}
+-<div class="search-box">
+-    <h1 class="brand-title"><a href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener" class="brand-title-link" title="访问 go-music-dl GitHub 仓库"><span class="brand-note" aria-hidden="true">🎵</span><span class="brand-text">music-dl</span></a></h1>
++{{ $showSources := and (ne .SearchType "local_music") (eq .ColID "") (not .IsLocalColPage) }}
++<div class="search-box{{ if .IsSearchPage }} search-results-box{{ end }}">
++    <h1 class="brand-title"><a href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener" class="brand-title-link" title="访问 go-music-dl GitHub 仓库"><i class="fa-solid fa-music brand-note" aria-hidden="true"></i><span class="brand-text">Go Music DL</span></a></h1>
+     <form action="{{.Root}}/search" method="get" id="search-form">
+         <input type="hidden" name="page" value="1">
+         <input type="hidden" name="page_size" id="page-size-hidden" value="{{.PageSize}}">
+-        <div class="search-type-switch">
++        <div class="input-group">
++            {{ if .IsSearchPage }}
++            <a href="{{.Root}}/" class="results-home-link" aria-label="返回首页" title="返回首页"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
++            {{ end }}
++            <input type="text" id="search-keyword" name="q" value="{{.Keyword}}" placeholder="{{.SearchPlaceholder}}" required autocomplete="off">
++            <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span class="web-search-label">搜索</span></button>
++            {{ if .IsSearchPage }}
++            <button type="button" class="results-filter-toggle" title="搜索筛选" aria-label="搜索筛选" aria-expanded="false" aria-controls="search-type-switch{{ if $showSources }} source-selector{{ end }}"><i class="fa-solid fa-sliders" aria-hidden="true"></i></button>
++            {{ end }}
++        </div>
++
++        <div class="search-type-switch" id="search-type-switch">
+             <label class="type-option">
+                 <input type="radio" name="type" value="song"
+                     {{ if or (eq .SearchType "song") (eq .SearchType "local_music") (not .SearchType) }}checked{{ end }}
+@@ -25,11 +37,6 @@
+             </label>
+         </div>
+ 
+-        <div class="input-group">
+-            <input type="text" id="search-keyword" name="q" value="{{.Keyword}}" placeholder="{{.SearchPlaceholder}}" required autocomplete="off">
+-            <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+-        </div>
+-
+         <div class="quick-actions" aria-label="快捷入口">
+             <button type="button" class="btn-pill btn-pill-recommend" onclick="goToRecommend()">
+                 <i class="fa-solid fa-fire"></i> 每日推荐歌单
+@@ -57,12 +64,12 @@
+         </div>
+         {{ end }}
+ 
+-        {{ if and (ne .SearchType "local_music") (eq .ColID "") (not .IsLocalColPage) }}
++        {{ if $showSources }}
+         <input type="hidden" name="sources_present" value="1">
+         <div class="source-selector" id="source-selector" data-selected-sources-explicit="{{ if .SelectedSourcesExplicit }}true{{ else }}false{{ end }}">
+             <div class="source-header">
+                 <button type="button" class="source-collapse-btn" onclick="toggleSourceSelector()" aria-expanded="true" aria-controls="source-grid">
+-                    <span class="source-title">搜索源设置</span>
++                    <span class="source-title">搜索源筛选</span>
+                     <i class="fa-solid fa-chevron-up source-collapse-icon" aria-hidden="true"></i>
+                 </button>
+                 <div class="source-actions">
+diff --git a/internal/web/templates/static/js/app.js b/internal/web/templates/static/js/app.js
+index e13981c..f5051e6 100644
 --- a/internal/web/templates/static/js/app.js
 +++ b/internal/web/templates/static/js/app.js
-@@ -2604,7 +2604,7 @@
+@@ -2604,7 +2604,7 @@ function initSourceSelectorCollapse(root = document) {
      }
    } catch (_) {}
    if (typeof collapsed !== "boolean") {
@@ -88,7 +134,22 @@
    }
    applySourceSelectorCollapsed(selector, collapsed);
  }
-@@ -2766,7 +2766,7 @@
+@@ -2681,6 +2681,14 @@ function bindSearchForm(root = document) {
+   const searchForm = root.querySelector("#search-form");
+   if (!searchForm) return;
+ 
++  const filterToggle = searchForm.querySelector(".results-filter-toggle");
++  if (filterToggle) {
++    filterToggle.onclick = () => {
++      const expanded = filterToggle.getAttribute("aria-expanded") === "true";
++      filterToggle.setAttribute("aria-expanded", String(!expanded));
++    };
++  }
++
+   searchForm.onsubmit = async (event) => {
+     event.preventDefault();
+     if (searchForm.dataset.loading === "1") return;
+@@ -2766,7 +2774,7 @@ function bindSongCardCovers(root = document) {
  
  const songActionFoldMedia = window.matchMedia("(max-width: 768px)");
  const refreshSongActionFolds = () => {
@@ -97,7 +158,7 @@
    document.querySelectorAll(".song-card").forEach(ensureSongActionFold);
  };
  if (typeof songActionFoldMedia.addEventListener === "function") {
-@@ -2775,9 +2775,36 @@
+@@ -2775,10 +2783,37 @@ if (typeof songActionFoldMedia.addEventListener === "function") {
    songActionFoldMedia.addListener(refreshSongActionFolds);
  }
  
@@ -106,7 +167,7 @@
  function ensureSongActionFold(card) {
    const actions = card?.querySelector(".actions");
    if (!actions) return;
-+
+ 
 +  const menu = actions.querySelector(".action-more-menu");
 +  if (menu && !document.body.classList.contains("tv-ui")) {
 +    const compact = songActionFoldMedia.matches;
@@ -131,10 +192,11 @@
 +    }
 +    return;
 +  }
- 
++
    let moreActions = actions.querySelector(".mobile-more-actions");
    if (!moreActions) {
-@@ -9001,16 +9001,18 @@
+     moreActions = document.createElement("div");
+@@ -9001,16 +9036,18 @@ try {
    if (typeof APlayer === "undefined") {
      throw new Error("APlayer 资源未加载");
    }
