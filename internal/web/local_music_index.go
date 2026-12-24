@@ -102,7 +102,7 @@ func localMusicTrackFromIndexRow(rootAbs string, row *LocalMusicIndex) *localMus
 // deletions and edits, but unchanged files no longer need tag parsing or a
 // separate ffprobe process.
 func hydrateLocalMusicMetaCacheFromIndex(rootAbs string) {
-	if db == nil || strings.TrimSpace(rootAbs) == "" {
+	if localMusicStore() == nil || strings.TrimSpace(rootAbs) == "" {
 		return
 	}
 	rootAbs = filepath.Clean(rootAbs)
@@ -122,7 +122,7 @@ func hydrateLocalMusicMetaCacheFromIndex(rootAbs string) {
 	lastID := ""
 	for {
 		var rows []LocalMusicIndex
-		query := db.Order("id ASC").Limit(batchSize)
+		query := localMusicStore().Order("id ASC").Limit(batchSize)
 		if lastID != "" {
 			query = query.Where("id > ?", lastID)
 		}
@@ -172,7 +172,7 @@ func localMusicTrackToIndexRow(track *localMusicTrack, scannedAt time.Time) Loca
 // syncLocalMusicIndex 全量扫描下载目录并把结果 upsert 进索引表，
 // 同时清扫掉本轮未出现（文件已消失）的行。
 func syncLocalMusicIndex() error {
-	if db == nil {
+	if localMusicStore() == nil {
 		return nil
 	}
 	tracks, dir, exists, err := scanLocalMusicTracks()
@@ -317,7 +317,7 @@ func readLocalIndexPage(query *gorm.DB, root string, offset, limit int) ([]Local
 	}
 	var removed int64
 	for ids := range slices.Chunk(stale, 500) {
-		result := db.Where("id IN ?", ids).Delete(&LocalMusicIndex{})
+		result := localMusicStore().Where("id IN ?", ids).Delete(&LocalMusicIndex{})
 		if result.Error != nil {
 			return nil, removed, result.Error
 		}
@@ -327,11 +327,11 @@ func readLocalIndexPage(query *gorm.DB, root string, offset, limit int) ([]Local
 }
 
 func loadTracksFromIndex(offset int, limit int) ([]*localMusicTrack, int, bool) {
-	if db == nil {
+	if localMusicStore() == nil {
 		return nil, 0, false
 	}
 	var total int64
-	if err := db.Model(&LocalMusicIndex{}).Count(&total).Error; err != nil || total == 0 {
+	if err := localMusicStore().Model(&LocalMusicIndex{}).Count(&total).Error; err != nil || total == 0 {
 		return nil, 0, false
 	}
 	if int64(offset) >= total {
@@ -341,7 +341,7 @@ func loadTracksFromIndex(offset int, limit int) ([]*localMusicTrack, int, bool) 
 	if err != nil {
 		return nil, 0, false
 	}
-	rows, removed, err := readLocalIndexPage(db, root, offset, limit)
+	rows, removed, err := readLocalIndexPage(localMusicStore(), root, offset, limit)
 	if err != nil || len(rows) == 0 {
 		return nil, 0, false
 	}
@@ -355,7 +355,7 @@ func loadTracksFromIndex(offset int, limit int) ([]*localMusicTrack, int, bool) 
 // syncTracksToIndex writes one completed scan and removes rows that did not
 // appear in that scan, including the case where the directory is now empty.
 func syncTracksToIndex(tracks []*localMusicTrack) error {
-	database := db
+	database := localMusicStore()
 	if database == nil {
 		return nil
 	}
@@ -381,7 +381,7 @@ func syncTracksToIndex(tracks []*localMusicTrack) error {
 // An index can temporarily retain rows for files moved outside the download
 // directory, so checking only the first row makes otherwise valid matches fail.
 func findLocalMusicMatch(name string, artist string) (*LocalMusicIndex, string, error) {
-	if db == nil {
+	if localMusicStore() == nil {
 		return nil, "", nil
 	}
 	rootAbs, err := filepath.Abs(localMusicDownloadDir())
@@ -392,9 +392,9 @@ func findLocalMusicMatch(name string, artist string) (*LocalMusicIndex, string, 
 	if strings.TrimSpace(name) == "" {
 		return nil, "", nil
 	}
-	query := db
+	query := localMusicStore()
 	if artist != "" {
-		query = db.Where("artist = ?", artist)
+		query = localMusicStore().Where("artist = ?", artist)
 	}
 	// Use a new statement for each lookup so the exact and fuzzy predicates
 	// do not accumulate on the same GORM query.
@@ -424,19 +424,19 @@ func localSearchPattern(text string) string {
 
 // upsertLocalMusicIndexRow 针对单个文件做定向 upsert（上传后用）。
 func upsertLocalMusicIndexRow(track *localMusicTrack) {
-	if db == nil || track == nil {
+	if localMusicStore() == nil || track == nil {
 		return
 	}
 	row := localMusicTrackToIndexRow(track, time.Now())
-	_ = db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error
+	_ = localMusicStore().Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error
 }
 
 // deleteLocalMusicIndexRow 删除单个索引行（删除文件后用）。
 func deleteLocalMusicIndexRow(id string) {
-	if db == nil || strings.TrimSpace(id) == "" {
+	if localMusicStore() == nil || strings.TrimSpace(id) == "" {
 		return
 	}
-	_ = db.Delete(&LocalMusicIndex{}, "id = ?", id).Error
+	_ = localMusicStore().Delete(&LocalMusicIndex{}, "id = ?", id).Error
 }
 
 // localMusicSearchSongs 在索引表里按关键词搜索本地歌曲。对返回的每行做
@@ -444,7 +444,7 @@ func deleteLocalMusicIndexRow(id string) {
 // 不会出现在搜索结果里。
 func localMusicSearchSongs(keyword string, limit int) []model.Song {
 	keyword = strings.TrimSpace(keyword)
-	if keyword == "" || db == nil {
+	if keyword == "" || localMusicStore() == nil {
 		return nil
 	}
 	if limit <= 0 {
@@ -456,7 +456,7 @@ func localMusicSearchSongs(keyword string, limit int) []model.Song {
 		return nil
 	}
 	like := localSearchPattern(keyword)
-	query := db.Where("name LIKE ? ESCAPE '!' OR artist LIKE ? ESCAPE '!' OR album LIKE ? ESCAPE '!'", like, like, like)
+	query := localMusicStore().Where("name LIKE ? ESCAPE '!' OR artist LIKE ? ESCAPE '!' OR album LIKE ? ESCAPE '!'", like, like, like)
 	rows, _, err := readLocalIndexPage(query, root, 0, limit)
 	if err != nil {
 		return nil

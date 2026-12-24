@@ -49,6 +49,9 @@ type CookieManager struct {
 var CM = &CookieManager{cookies: make(map[string]string)}
 
 func (m *CookieManager) Load() {
+	if postgresStore != nil {
+		return
+	}
 	if err := ensureConfigDB(); err != nil {
 		return
 	}
@@ -97,6 +100,14 @@ func (m *CookieManager) Save() {
 }
 
 func (m *CookieManager) Get(source string) string {
+	if postgresStore != nil {
+		var row cookieEntry
+		if err := postgresStore.Where("source = ?", source).Limit(1).Find(&row).Error; err != nil || row.Source == "" {
+			return ""
+		}
+		value, _ := decryptStoredValue(persistedCookieKey(row.Source), row.Value)
+		return value
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.cookies[source]

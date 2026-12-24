@@ -21,6 +21,14 @@ import (
 )
 
 var db *gorm.DB
+var localMusicIndexDB *gorm.DB
+
+func localMusicStore() *gorm.DB {
+	if localMusicIndexDB != nil {
+		return localMusicIndexDB
+	}
+	return db
+}
 
 const (
 	legacyFavoritesDBFile = "data/favorites.db"
@@ -190,6 +198,17 @@ func InitDB() {
 	if err != nil {
 		panic("Failed to connect to SQLite: " + err.Error())
 	}
+	if persistent := core.PostgresStore(); persistent != nil {
+		localMusicIndexDB = db
+		if err := localMusicIndexDB.AutoMigrate(&LocalMusicIndex{}); err != nil {
+			panic("Failed to migrate local music index: " + err.Error())
+		}
+		if err := core.MigratePostgresStore(&Collection{}, &SavedSong{}); err != nil {
+			panic("Failed to migrate hosted collections: " + err.Error())
+		}
+		db = persistent
+		return
+	}
 
 	if err := db.AutoMigrate(&Collection{}, &SavedSong{}, &LocalMusicIndex{}); err != nil {
 		panic("Failed to migrate database: " + err.Error())
@@ -204,13 +223,14 @@ func InitDB() {
 }
 
 func CloseDB() {
-	if db != nil {
-		sqlDB, err := db.DB()
+	if database := localMusicStore(); database != nil {
+		sqlDB, err := database.DB()
 		if err == nil {
 			sqlDB.Close()
 		}
 	}
 	db = nil
+	localMusicIndexDB = nil
 	_ = core.CloseConfigDB()
 }
 

@@ -6,9 +6,9 @@
 
 ### 登录和存储
 
-- 搜索、试听和管理设置通过部署域名下的 `/music/login` 登录。管理员由 Vercel 在实例启动时配置，打开 `/music/setup` 会跳转到登录页。
-- 登录凭据来自 Vercel 的生产环境变量 `MUSIC_DL_ADMIN_USERNAME`、`MUSIC_DL_SITE_PASSWORD` 和 `MUSIC_DL_ADMIN_SESSION_SECRET`。同一浏览器的登录会话有效期为 7 天。首次换到自定义域名时，需要在该域名登录一次。
-- 音乐平台 Cookie、自建歌单、运行设置和服务器下载文件保存在实例的临时目录，实例回收后可能丢失。
+- 搜索、试听和管理设置通过部署域名下的 `/music/login` 登录。管理员从 PostgreSQL 读取，数据库保存密码哈希。管理员初始化完成后，访问 `/music/setup` 会跳到登录页。
+- 运行设置、自建歌单和音乐平台 Cookie 在 PostgreSQL 中跨实例保留。音乐平台 Cookie 在写入数据库前由 `MUSIC_DL_COOKIE_ENCRYPTION_KEY` 对应的密钥加密。
+- 同一浏览器的登录会话有效期为 7 天。第一次使用自定义域名需要在该域名登录。下载文件、本地文件索引和下载队列使用实例的临时存储。
 
 以下为上游使用文档。安装桌面版、使用 CLI/TUI 或自己用 Docker 运行时，可参照对应章节。
 

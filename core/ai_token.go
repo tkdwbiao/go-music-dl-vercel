@@ -33,7 +33,11 @@ func GenerateAIToken() (string, error) {
 
 // EncryptAIToken 用 SessionSecret 派生密钥加密 token 明文，返回 base64url 密文。
 func EncryptAIToken(secret, plaintext string) (string, error) {
-	block, err := aes.NewCipher(deriveAITokenKey(secret))
+	return encryptStoredValue(deriveAITokenKey(secret), plaintext)
+}
+
+func encryptStoredValue(key []byte, plaintext string) (string, error) {
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
 	}
@@ -51,11 +55,15 @@ func EncryptAIToken(secret, plaintext string) (string, error) {
 
 // DecryptAIToken 解密 AITokenEncrypted，返回 token 明文。
 func DecryptAIToken(secret, encoded string) (string, error) {
+	return decryptStoredValue(deriveAITokenKey(secret), encoded)
+}
+
+func decryptStoredValue(key []byte, encoded string) (string, error) {
 	data, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		return "", err
 	}
-	block, err := aes.NewCipher(deriveAITokenKey(secret))
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
 	}
@@ -64,7 +72,7 @@ func DecryptAIToken(secret, encoded string) (string, error) {
 		return "", err
 	}
 	if len(data) < gcm.NonceSize() {
-		return "", errors.New("invalid encrypted token")
+		return "", errors.New("invalid encrypted value")
 	}
 	nonce, ciphertext := data[:gcm.NonceSize()], data[gcm.NonceSize():]
 	plain, err := gcm.Open(nil, nonce, ciphertext, nil)

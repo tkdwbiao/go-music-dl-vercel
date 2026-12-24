@@ -411,7 +411,7 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
 		if pageSize > 50 {
 			pageSize = 50
 		}
-		if db == nil {
+		if localMusicStore() == nil {
 			c.JSON(http.StatusOK, gin.H{"groups": []interface{}{}, "page": page, "page_size": pageSize, "total": 0, "total_pages": 1})
 			return
 		}
@@ -431,12 +431,12 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
 			AudioCnt int
 		}
 
-		duplicateGroups := db.Model(&LocalMusicIndex{}).
+		duplicateGroups := localMusicStore().Model(&LocalMusicIndex{}).
 			Select("name, artist").
 			Group("name, artist").
 			Having("COUNT(*) > 1")
 		var total int64
-		if err := db.Table("(?) AS duplicate_groups", duplicateGroups).Count(&total).Error; err != nil {
+		if err := localMusicStore().Table("(?) AS duplicate_groups", duplicateGroups).Count(&total).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
@@ -449,7 +449,7 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
 		}
 
 		var rows []dupRow
-		if err := db.Model(&LocalMusicIndex{}).
+		if err := localMusicStore().Model(&LocalMusicIndex{}).
 			Select("name, artist, COUNT(*) as count, MAX(size) as max_size, MAX(CAST(duration AS INTEGER)) as max_br, COUNT(*) as audio_cnt").
 			Group("name, artist").
 			Having("COUNT(*) > 1").
@@ -464,7 +464,7 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
 		groups := make([]dupGroup, 0, len(rows))
 		for _, row := range rows {
 			var songs []LocalMusicIndex
-			db.Where("name = ? AND artist = ?", row.Name, row.Artist).
+			localMusicStore().Where("name = ? AND artist = ?", row.Name, row.Artist).
 				Order("size DESC").
 				Find(&songs)
 

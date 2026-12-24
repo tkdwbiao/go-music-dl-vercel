@@ -705,12 +705,21 @@ func StartWithOptions(port string, opts StartOptions) {
 	})
 
 	configAPI.HEAD("/cookies", func(c *gin.Context) { c.Status(http.StatusNoContent) })
-	configAPI.GET("/cookies", func(c *gin.Context) { c.JSON(200, core.CM.GetAll()) })
+	configAPI.GET("/cookies", func(c *gin.Context) {
+		cookies, err := core.CM.ReadStored()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取 Cookie 失败"})
+			return
+		}
+		c.JSON(200, cookies)
+	})
 	configAPI.POST("/cookies", func(c *gin.Context) {
 		var req map[string]string
 		if err := c.ShouldBindJSON(&req); err == nil {
-			core.CM.SetAll(req)
-			core.CM.Save()
+			if err := core.CM.UpdateStored(req); err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "保存 Cookie 失败"})
+				return
+			}
 			c.JSON(200, gin.H{"status": "ok"})
 			return
 		}

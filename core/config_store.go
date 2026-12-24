@@ -662,12 +662,13 @@ func normalizeSodaClientDir(dir string) string {
 // config database is broken or the JSON is corrupt.
 func GetWebSettingsStrict() (WebSettings, error) {
 	settings := defaultWebSettings()
-	if err := ensureConfigDB(); err != nil {
+	db, err := userStore()
+	if err != nil {
 		return settings, err
 	}
 
 	var row configKV
-	if err := configDB.Where("key = ?", webSettingsKey).Limit(1).Find(&row).Error; err != nil {
+	if err := db.Where("key = ?", webSettingsKey).Limit(1).Find(&row).Error; err != nil {
 		return settings, err
 	}
 	if row.Key == "" {
@@ -691,7 +692,8 @@ func SaveWebSettings(settings WebSettings) error {
 			return err
 		}
 	}
-	if err := ensureConfigDB(); err != nil {
+	db, err := userStore()
+	if err != nil {
 		return err
 	}
 
@@ -710,7 +712,7 @@ func SaveWebSettings(settings WebSettings) error {
 		return err
 	}
 
-	return configDB.Clauses(clause.OnConflict{
+	return db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "key"}},
 		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
 	}).Create(&configKV{
@@ -721,12 +723,13 @@ func SaveWebSettings(settings WebSettings) error {
 
 func GetWebAuthSettings() (WebAuthSettings, error) {
 	settings := defaultWebAuthSettings()
-	if err := ensureConfigDB(); err != nil {
+	db, err := userStore()
+	if err != nil {
 		return settings, err
 	}
 
 	var row configKV
-	if err := configDB.Where("key = ?", webAuthSettingsKey).Limit(1).Find(&row).Error; err != nil {
+	if err := db.Where("key = ?", webAuthSettingsKey).Limit(1).Find(&row).Error; err != nil {
 		return settings, err
 	}
 	if row.Key == "" {
@@ -740,7 +743,8 @@ func GetWebAuthSettings() (WebAuthSettings, error) {
 }
 
 func SaveWebAuthSettings(settings WebAuthSettings) error {
-	if err := ensureConfigDB(); err != nil {
+	db, err := userStore()
+	if err != nil {
 		return err
 	}
 
@@ -750,11 +754,32 @@ func SaveWebAuthSettings(settings WebAuthSettings) error {
 		return err
 	}
 
-	return configDB.Clauses(clause.OnConflict{
+	return db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "key"}},
 		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
 	}).Create(&configKV{
 		Key:   webAuthSettingsKey,
 		Value: string(data),
 	}).Error
+}
+
+// InitializeHostedAdmin seeds the hosted database on its first start only.
+func InitializeHostedAdmin(settings WebAuthSettings) error {
+	settings = normalizeWebAuthSettings(settings)
+	auth, err := json.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	web := defaultWebSettings()
+	web.RequireAuth = true
+	preferences, err := json.Marshal(web)
+	if err != nil {
+		return err
+	}
+	return postgresStore.Transaction(func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&[]configKV{
+			{Key: webAuthSettingsKey, Value: string(auth)},
+			{Key: webSettingsKey, Value: string(preferences)},
+		}).Error
+	})
 }
