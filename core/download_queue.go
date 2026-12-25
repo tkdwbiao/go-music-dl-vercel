@@ -222,6 +222,7 @@ func (q *DownloadQueue) finishSync(task *DownloadTask, result DownloadTaskResult
 	defer q.mu.Unlock()
 	warning, _, _ := strings.Cut(task.Warning, "WebDAV:")
 	warning, _, _ = strings.Cut(warning, "WebDAV lyric:")
+	warning = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(warning), ";"))
 	if err != nil {
 		if result.SyncPending == "" {
 			result.SyncPending = task.SyncPending
@@ -239,7 +240,7 @@ func (q *DownloadQueue) finishSync(task *DownloadTask, result DownloadTaskResult
 func (q *DownloadQueue) Retry(id uint) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	result := q.db.Model(&DownloadTask{}).Where("id = ? AND status IN ?", id, []string{DownloadStatusFailed, TaskCanceled}).Updates(map[string]interface{}{"status": TaskWaiting, "error": "", "warning": "", "path": "", "remote_path": ""})
+	result := q.db.Model(&DownloadTask{}).Where("id = ? AND removed = ? AND status IN ?", id, false, []string{DownloadStatusFailed, TaskCanceled}).Updates(map[string]interface{}{"status": TaskWaiting, "error": "", "warning": "", "path": "", "remote_path": ""})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -251,7 +252,7 @@ func (q *DownloadQueue) Retry(id uint) error {
 func (q *DownloadQueue) Cancel(id uint) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	result := q.db.Model(&DownloadTask{}).Where("id = ? AND status = ?", id, TaskWaiting).Update("status", TaskCanceled)
+	result := q.db.Model(&DownloadTask{}).Where("id = ? AND removed = ? AND status = ?", id, false, TaskWaiting).Update("status", TaskCanceled)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -304,7 +305,8 @@ func (q *DownloadQueue) claim() (*DownloadTask, error) {
 	defer q.mu.Unlock()
 	var task DownloadTask
 	err := q.db.Transaction(func(tx *gorm.DB) error {
-		lookup := tx.Where("status = ? OR sync_queued = ?", TaskWaiting, true).Order("id ASC").Limit(1).Find(&task)
+		lookup := tx.Where("removed = ? AND (status = ? OR sync_queued = ?)", false, TaskWaiting, true).
+			Order("id ASC").Limit(1).Find(&task)
 		if lookup.Error != nil {
 			return lookup.Error
 		}
@@ -314,7 +316,8 @@ func (q *DownloadQueue) claim() (*DownloadTask, error) {
 		if task.SyncQueued {
 			return nil
 		} // Single worker. Keep local success visible during a retry.
-		result := tx.Model(&DownloadTask{}).Where("id = ? AND status = ?", task.ID, TaskWaiting).Updates(map[string]interface{}{"status": TaskDownloading, "attempts": gorm.Expr("attempts + 1")})
+		result := tx.Model(&DownloadTask{}).Where("id = ? AND removed = ? AND status = ?", task.ID, false, TaskWaiting).
+			Updates(map[string]interface{}{"status": TaskDownloading, "attempts": gorm.Expr("attempts + 1")})
 		if result.Error != nil {
 			return result.Error
 		}

@@ -647,7 +647,7 @@ function orderedAudioQualitySources() {
   });
 }
 
-function populateAudioQualityDefaults(preferred) {
+function populateAudioQualityDefaults(preferred, loading = false) {
   const container = document.getElementById("setting-audio-quality-sources");
   const preferredDefaults = normalizeAudioQualityDefaults(preferred);
   const currentDefaults = normalizeAudioQualityDefaults(
@@ -720,7 +720,7 @@ function populateAudioQualityDefaults(preferred) {
       const choice = document.createElement("label");
       choice.className = "audio-quality-choice";
       choice.classList.toggle("is-disabled", !available);
-      choice.title = available
+      choice.title = available || loading
         ? audioQualityOptionText(option)
         : `${audioQualityOptionText(option)}（当前 Cookie 不可用）`;
 
@@ -740,7 +740,7 @@ function populateAudioQualityDefaults(preferred) {
     }
     row.appendChild(group);
     const qqWarning = source === "qq" && audioQualityWarnings.qq;
-    if (qqWarning || !availableOptions.length) {
+    if (!loading && (qqWarning || !availableOptions.length)) {
       const empty = document.createElement("span");
       empty.className = "audio-quality-source-empty";
       empty.textContent = qqWarning || (source === "qq"
@@ -1519,15 +1519,14 @@ function updateArtistSeparatorPreview(input) {
   input.setCustomValidity(invalid ? "最多 16 个字符，不能使用文件名禁用字符或控制字符。" : "");
   const preview = document.getElementById("artist-separator-preview");
   if (preview) {
-    preview.textContent = invalid ? input.validationMessage :
-      ["周华健", "成龙", "李宗盛"].join(separator || "、");
+    preview.value = invalid ? input.validationMessage :
+      separator ? ["周华健", "成龙", "李宗盛"].join(separator) : preview.defaultValue;
   }
 }
 
-function applyWebSettings(settings) {
+function applyWebSettings(settings, { keepQualityForm = false } = {}) {
   const wasAutoSwitchInvalidSourcesEnabled =
     isAutoSwitchInvalidSourcesEnabled();
-  applyAudioQualityRuntimeOptions(settings);
   webSettings = normalizeWebSettings(settings);
   appearancePreviewSettings = null;
   persistWebSettingsCache();
@@ -1569,14 +1568,21 @@ function applyWebSettings(settings) {
   if (downloadLyricsToggle) {
     downloadLyricsToggle.checked = webSettings.downloadLyricsToLocal;
   }
-  const selectedDefaults = populateAudioQualityDefaults(
-    webSettings.audioQualityDefaults,
-  );
-  if (settings?.iosFiles && !settings.audioQualityOptions) {
-    const hint = document.getElementById("setting-default-audio-quality-hint");
-    if (hint) hint.textContent = "正在后台查询可用音质，其他设置可正常使用。";
-  } else {
-    webSettings.audioQualityDefaults = selectedDefaults;
+  if (!keepQualityForm) {
+    // A fresh local read may belong to a different account than the last modal.
+    const loadingQuality = !settings?.audioQualityOptions;
+    if (loadingQuality) audioQualityOptions = {};
+    applyAudioQualityRuntimeOptions(settings);
+    const selectedDefaults = populateAudioQualityDefaults(
+      webSettings.audioQualityDefaults,
+      loadingQuality,
+    );
+    if (loadingQuality) {
+      const hint = document.getElementById("setting-default-audio-quality-hint");
+      if (hint) hint.textContent = "正在后台查询可用音质，其他设置可正常使用。";
+    } else {
+      webSettings.audioQualityDefaults = selectedDefaults;
+    }
   }
 
   const webdavEnabledToggle = document.getElementById(
@@ -1978,7 +1984,7 @@ function syncDesktopAndLanSettingsUI() {
 // Only retry reads while iOS restores the in-process loopback server.
 async function fetchConfigRead(path, signal) {
   const localIOS = useIOSMediaPlayback && isLoopbackPageHost();
-  const url = API_ROOT + path + (localIOS && path === "/settings" ? "?local=1" : "");
+  const url = API_ROOT + path + (path === "/settings" ? "?local=1" : "");
   const delays = localIOS ? [150, 350, 700, 1200] : [];
   for (let i = 0; ; i++) {
     try {
@@ -7479,6 +7485,7 @@ async function openLatestUpdatePage(target = "download") {
 
 let systemConfigLoadSequence = 0;
 let systemConfigLoadController = null;
+let cookieQualityRefreshRequired = false;
 
 function setSystemConfigLoading(loading, loadingText = "正在加载设置...") {
   const modal = document.getElementById("cookieModal");
@@ -7493,6 +7500,7 @@ function setSystemConfigLoading(loading, loadingText = "正在加载设置...") 
 }
 
 function syncSavedCookieBaselines(cookies = {}) {
+  cookieQualityRefreshRequired = false;
   document.querySelectorAll('input[id^="cookie-"]').forEach((input) => {
     const source = String(input.id || "").replace(/^cookie-/, "");
     const value = Object.prototype.hasOwnProperty.call(cookies, source)
@@ -7512,7 +7520,7 @@ function changedCookieAudioQualitySources(cookies = {}) {
       .toLowerCase();
     const value = String(cookies[source] ?? "");
     const savedValue = String(input.dataset.savedCookie ?? "");
-    if (source && value.trim() && value !== savedValue) {
+    if (source && value !== savedValue) {
       changed.add(source);
     }
   });
@@ -7564,7 +7572,7 @@ async function openSystemConfig(initialTab = "general") {
     syncSavedCookieBaselines(cookies || {});
     bindSettingsTabs();
     setAuthFloatLoggedIn(true);
-    if (settings?.iosFiles && !settings.audioQualityOptions) {
+    if (!settings?.audioQualityOptions) {
       void refreshConfigQuality(requestSequence);
     }
   } catch (error) {
@@ -7766,7 +7774,7 @@ async function saveCookies() {
       ),
       defaultAudioQuality: normalizeAudioQuality(webSettings.defaultAudioQuality),
       audioQualityDefaults: {
-        ...(useIOSMediaPlayback && isLoopbackPageHost() ? webSettings.audioQualityDefaults : {}),
+        ...webSettings.audioQualityDefaults,
         ...readAudioQualityDefaultsFromForm(),
       },
       webdavEnabled: !!document.getElementById("setting-webdav-enabled")
@@ -7871,10 +7879,18 @@ async function saveCookies() {
     data[input.id.replace("cookie-", "")] = input.value;
   });
   const changedCookieSources = changedCookieAudioQualitySources(data);
+  // Cookies and settings are separate writes. A failed save can leave the
+  // server and the displayed qualities ahead of the last successful baseline.
+  const refreshQuality = cookieQualityRefreshRequired || changedCookieSources.length > 0;
+  // Clearing a cookie changes availability but must not upgrade quality.
+  const newCookieSources = changedCookieSources.filter((source) => data[source]?.trim());
 
   // Ignore a background quality lookup that used the previous cookies.
-  systemConfigLoadSequence++;
-  setSystemConfigLoading(true, "正在探测可用音质...");
+  if (refreshQuality) {
+    cookieQualityRefreshRequired = true;
+    systemConfigLoadSequence++;
+  }
+  setSystemConfigLoading(true, refreshQuality ? "正在探测可用音质..." : "正在保存设置...");
   try {
     const [cookiesResponse, settingsResponse] = await (async () => {
       const cookiesResponse = await fetch(API_ROOT + "/cookies", {
@@ -7893,25 +7909,28 @@ async function saveCookies() {
         throw new Error(cookiesPayload?.error || "保存 Cookie 失败，请稍后重试");
       }
 
-      const qualityResponse = await fetch(API_ROOT + "/settings", {
-        headers: {Accept: "application/json"},
-      });
-      const qualityPayload = await qualityResponse.json().catch(() => null);
-      if (!qualityResponse.ok) {
-        throw new Error(qualityPayload?.error || "读取可用音质失败");
-      }
-      applyAudioQualityRuntimeOptions(qualityPayload);
-      nextSettings.audioQualityDefaults =
-        applyHighestAvailableAudioQualityDefaults(
+      if (refreshQuality) {
+        const qualityResponse = await fetch(API_ROOT + "/settings", {
+          headers: {Accept: "application/json"},
+        });
+        const qualityPayload = await qualityResponse.json().catch(() => null);
+        if (!qualityResponse.ok || !qualityPayload) {
+          throw new Error(qualityPayload?.error || "读取可用音质失败");
+        }
+        applyAudioQualityRuntimeOptions(qualityPayload);
+        nextSettings.audioQualityDefaults =
+          applyHighestAvailableAudioQualityDefaults(
+            nextSettings.audioQualityDefaults,
+            newCookieSources,
+          );
+        nextSettings.audioQualityDefaults = populateAudioQualityDefaults(
           nextSettings.audioQualityDefaults,
-          changedCookieSources,
         );
-      nextSettings.audioQualityDefaults = populateAudioQualityDefaults(
-        nextSettings.audioQualityDefaults,
-      );
-      nextSettings = normalizeWebSettings(nextSettings);
+        nextSettings = normalizeWebSettings(nextSettings);
+      }
 
-      const settingsResponse = await fetch(API_ROOT + "/settings", {
+      const path = refreshQuality ? "/settings" : "/settings?local=1";
+      const settingsResponse = await fetch(API_ROOT + path, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -7933,7 +7952,10 @@ async function saveCookies() {
         savedSettings?.error || cookiesPayload?.error || "保存失败，请稍后重试",
       );
     }
-    applyWebSettings(savedSettings || nextSettings);
+    // Local saves must not reset a pending, completed or failed lookup.
+    applyWebSettings(savedSettings || nextSettings, {
+      keepQualityForm: !refreshQuality && !savedSettings?.audioQualityOptions,
+    });
     const filtersChanged =
       previousSearchFilters.filterVersionKeywords !==
         webSettings.filterVersionKeywords ||
@@ -7946,7 +7968,7 @@ async function saveCookies() {
     }
     setAuthFloatLoggedIn(true);
     syncSavedCookieBaselines(data);
-    const upgradedSourceLabels = changedCookieSources
+    const upgradedSourceLabels = newCookieSources
       .filter(
         (source) =>
           Object.prototype.hasOwnProperty.call(audioQualityOptions, source) &&
