@@ -675,7 +675,11 @@ func bindAuthRoutes(api *gin.RouterGroup) {
 			return
 		}
 		if !authConfigured(settings) {
-			c.Redirect(http.StatusFound, RoutePrefix+"/setup")
+			target := RoutePrefix + "/setup"
+			if next := c.Query("next"); next != "" {
+				target += "?next=" + url.QueryEscape(safeAuthRedirectTarget(next))
+			}
+			c.Redirect(http.StatusFound, target)
 			return
 		}
 		if value, err := c.Cookie(authCookieName); err == nil && validateSessionValue(settings, value, time.Now()) {

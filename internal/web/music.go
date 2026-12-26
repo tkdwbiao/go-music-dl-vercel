@@ -233,7 +233,7 @@ func loadPlaylistCategoryPageSources(sources []string) ([]playlistCategoryPageSo
 			continue
 		}
 		if result.err != nil || len(result.categories) == 0 {
-			failed = append(failed, core.GetSourceDescription(source))
+			failed = append(failed, sourceLabel(source))
 			continue
 		}
 		views = append(views, buildPlaylistCategoryPageSource(source, result.categories))
@@ -284,7 +284,7 @@ func buildPlaylistCategoryPageSource(source string, categories []model.PlaylistC
 	}
 	return playlistCategoryPageSource{
 		Source: source,
-		Name:   core.GetSourceDescription(source),
+		Name:   sourceLabel(source),
 		Count:  count,
 		Groups: groups,
 	}
@@ -362,7 +362,7 @@ func loadPlaylistSourceTabs(sources []string, fetcher func(string) ([]model.Play
 		}
 		tab := playlistSourceTab{
 			Source:    src,
-			Name:      core.GetSourceDescription(src),
+			Name:      sourceLabel(src),
 			Count:     len(res.playlists),
 			Playlists: res.playlists,
 		}
@@ -483,7 +483,7 @@ func loadTopListPageSources(sources []string) ([]topListPageSource, string) {
 			continue
 		}
 		if result.err != nil || len(result.topLists) == 0 {
-			failed = append(failed, core.GetSourceDescription(source))
+			failed = append(failed, sourceLabel(source))
 			continue
 		}
 		views = append(views, buildTopListPageSource(source, result.topLists))
@@ -521,7 +521,7 @@ func buildTopListPageSource(source string, topLists []model.TopList) topListPage
 
 	return topListPageSource{
 		Source:   source,
-		Name:     core.GetSourceDescription(source),
+		Name:     sourceLabel(source),
 		Count:    len(items),
 		TopLists: items,
 	}
@@ -738,12 +738,12 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 		c.Set("PlaylistSourceTabs", playlistSourceTabsData{
 			ID:       "user-playlists",
 			Icon:     "fa-heart",
-			Title:    "我收藏的歌单",
+			Title:    "平台歌单",
 			Subtitle: "查看已登录平台中你创建和收藏的歌单，未登录的渠道请先在设置中扫码登录。",
 			Empty:    "该渠道暂无个人歌单，或未登录。",
 			Tabs:     tabs,
 		})
-		renderIndex(c, nil, nil, "我的歌单", sources, errMsg, "playlist", "", "", "", false, "", nil)
+		renderIndex(c, nil, nil, "平台歌单", sources, errMsg, "playlist", "", "", "", false, "", nil)
 	})
 
 	api.GET("/playlist_categories", func(c *gin.Context) {
@@ -786,7 +786,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			errMsg = fmt.Sprintf("获取分类歌单失败: %v", err)
 		}
 
-		sourceName := core.GetSourceDescription(source)
+		sourceName := sourceLabel(source)
 		c.Set("PlaylistCategoryCurrent", playlistCategoryCurrent{
 			Source:       source,
 			SourceName:   sourceName,
@@ -835,7 +835,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 
 		c.Set("TopListCurrent", topListCurrent{
 			Source:          source,
-			SourceName:      core.GetSourceDescription(source),
+			SourceName:      sourceLabel(source),
 			TopListID:       topListID,
 			TopListName:     topListName,
 			UpdateFrequency: strings.TrimSpace(c.Query("update_frequency")),
@@ -942,88 +942,32 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			}
 		} else if len(sources) == 0 && sourcesExplicit {
 			errorMsg = "请至少选择一个搜索源"
-		} else if searchType == "album" {
-			var sourceErrors map[string]string
-			allPlaylists, sourceErrors = core.SearchAlbums(c.Request.Context(), keyword, sources)
-			errorMsg = formatSearchSourceErrors(sources, sourceErrors)
-			if len(allPlaylists) > 0 && len(sourceErrors) == 1 && errorMsg != "" {
-				errorMsg = "部分平台" + errorMsg
-			}
 		} else {
-			var wg sync.WaitGroup
-			var mu sync.Mutex
-			sourceErrors := make(map[string]string)
-
+			var sourceErrors map[string]string
+			online := make([]string, 0, len(sources))
 			for _, src := range sources {
-				if isLocalMusicSource(src) {
-					continue
+				if !isLocalMusicSource(src) {
+					online = append(online, src)
 				}
-				wg.Add(1)
-				go func(s string) {
-					defer wg.Done()
-					if searchType == "playlist" {
-						fn := core.GetPlaylistSearchFunc(s)
-						if fn != nil {
-							res, err := fn(keyword)
-							if err == nil {
-								for i := range res {
-									res[i].Source = s
-								}
-								mu.Lock()
-								allPlaylists = append(allPlaylists, res...)
-								mu.Unlock()
-							} else {
-								mu.Lock()
-								sourceErrors[s] = err.Error()
-								mu.Unlock()
-							}
-						} else {
-							mu.Lock()
-							sourceErrors[s] = "该来源不支持歌单搜索"
-							mu.Unlock()
-						}
-					} else {
-						fn := core.GetSearchFunc(s)
-						if fn != nil {
-							res, err := fn(keyword)
-							if err == nil {
-								for i := range res {
-									res[i].Source = s
-								}
-								mu.Lock()
-								allSongs = append(allSongs, res...)
-								mu.Unlock()
-							} else {
-								mu.Lock()
-								sourceErrors[s] = err.Error()
-								mu.Unlock()
-							}
-						} else {
-							mu.Lock()
-							sourceErrors[s] = "该来源不支持歌曲搜索"
-							mu.Unlock()
-						}
-					}
-				}(src)
 			}
-			wg.Wait()
+			ctx := c.Request.Context()
+			switch searchType {
+			case "album":
+				allPlaylists, sourceErrors = core.SearchAlbums(ctx, keyword, online)
+			case "playlist":
+				allPlaylists, sourceErrors = core.SearchPlaylists(ctx, keyword, online)
+				if containsLocalSource(sources) {
+					allPlaylists = append(allPlaylists, localCollectionSearchPlaylists(keyword)...)
+				}
+			default:
+				allSongs, sourceErrors = core.SearchSongs(ctx, keyword, online)
+				if searchType == "song" && containsLocalSource(sources) {
+					allSongs = append(allSongs, localMusicSearchSongs(keyword, 200)...)
+				}
+			}
 			errorMsg = formatSearchSourceErrors(sources, sourceErrors)
-
-			if searchType == "song" && containsLocalSource(sources) {
-				localSongs := localMusicSearchSongs(keyword, 200)
-				if len(localSongs) > 0 {
-					mu.Lock()
-					allSongs = append(allSongs, localSongs...)
-					mu.Unlock()
-				}
-			}
-			if searchType == "playlist" && containsLocalSource(sources) {
-				localPlaylists := localCollectionSearchPlaylists(keyword)
-				if len(localPlaylists) > 0 {
-					mu.Lock()
-					allPlaylists = append(allPlaylists, localPlaylists...)
-					mu.Unlock()
-				}
+			if (len(allPlaylists) > 0 || len(allSongs) > 0) && len(sourceErrors) == 1 && errorMsg != "" {
+				errorMsg = "部分平台" + errorMsg
 			}
 		}
 
@@ -2272,7 +2216,7 @@ func formatSearchSourceErrors(
 		if len(messageRunes) > 220 {
 			message = string(messageRunes[:220]) + "…"
 		}
-		label := core.GetSourceDescription(source)
+		label := sourceLabel(source)
 		parts = append(parts, fmt.Sprintf("%s: %s", label, message))
 	}
 	switch len(parts) {

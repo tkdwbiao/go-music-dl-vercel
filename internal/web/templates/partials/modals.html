@@ -235,6 +235,44 @@
                             <span class="setting-toggle-text">关闭窗口时最小化到右下角系统托盘</span>
                         </label>
                         <p class="setting-hint">点击关闭按钮后软件保持在后台运行，可点击右下角托盘图标重新打开或右键退出。</p>
+                        <div id="desktop-lyrics-settings" hidden>
+                            <label class="setting-toggle" for="setting-desktop-lyrics">
+                                <input type="checkbox" id="setting-desktop-lyrics">
+                                <span class="setting-switch" aria-hidden="true"></span>
+                                <span class="setting-toggle-text">最小化或收进托盘时显示桌面歌词</span>
+                            </label>
+                            <p class="setting-hint">单击歌词显示或收起播放控制，拖动调整位置。锁定后鼠标可穿透，右键托盘图标即可解锁。</p>
+                            <details id="desktop-lyrics-appearance">
+                                <summary>桌面歌词外观</summary>
+                                <div class="lyric-appearance-controls">
+                                    <label>未唱颜色
+                                        <span class="color-setting-row">
+                                            <input type="color" data-lyrics-style="base" value="#ffffff">
+                                            <output class="color-setting-value"></output>
+                                        </span>
+                                    </label>
+                                    <label>描边颜色
+                                        <span class="color-setting-row">
+                                            <input type="color" data-lyrics-style="stroke" value="#000000">
+                                            <output class="color-setting-value"></output>
+                                        </span>
+                                    </label>
+                                    <label>描边宽度 <output></output>
+                                        <input type="range" data-lyrics-style="outline" min="0" max="3" step="0.5" value="0">
+                                    </label>
+                                    <label>歌词不透明度 <output></output>
+                                        <input type="range" data-lyrics-style="opacity" min="10" max="100" value="100">
+                                    </label>
+                                    <label>背景不透明度 <output></output>
+                                        <input type="range" data-lyrics-style="backdrop" min="0" max="100" value="0">
+                                    </label>
+                                </div>
+                                <div class="desktop-lyrics-preview" aria-hidden="true">
+                                    <span><span><b>桌面歌词</b> 预览</span></span>
+                                </div>
+                                <p class="setting-hint">字体、字号和高亮色沿用上方歌词设置。桌面歌词外观仅保存在本机。</p>
+                            </details>
+                        </div>
                         <label class="setting-toggle" for="setting-auto-start">
                             <input type="checkbox" id="setting-auto-start">
                             <span class="setting-switch" aria-hidden="true"></span>
@@ -326,9 +364,9 @@
                     <label for="setting-lyric-save-format">歌词保存格式</label>
                     <select id="setting-lyric-save-format" aria-describedby="setting-lyric-save-format-hint">
                         <option value="line">标准逐行 LRC（默认）</option>
-                        <option value="word">逐字 LRC</option>
+                        <option value="word">增强逐字 LRC（ELRC）</option>
                     </select>
-                    <p class="setting-hint" id="setting-lyric-save-format-hint">逐行格式兼容更多播放器。逐字格式保留每个字的时间戳，音源只提供逐行歌词时仍按逐行保存。此设置不影响在线播放。</p>
+                    <p class="setting-hint" id="setting-lyric-save-format-hint">逐行格式兼容更多播放器。逐字格式使用尖括号标记字词时间，需要播放器支持 Enhanced LRC。音源只有逐行歌词时仍按逐行保存。此设置不影响在线播放。</p>
                 </div>
                 <div class="cookie-item setting-item">
                     <label class="setting-toggle" for="setting-generate-album-m3u8">
@@ -492,7 +530,7 @@
                     {{ range $source := .AllSources }}
                     {{ if ne $source "local" }}
                     <div class="cookie-item">
-                        <label>{{ $source }}</label>
+                        <label for="cookie-{{$source}}">{{ index $.SourceDescriptions $source }}</label>
                         <div class="cookie-input-row">
                             <input type="text" id="cookie-{{$source}}" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-{{$source}}">
                             {{ if eq $source "qq" }}
@@ -690,7 +728,7 @@
 <div id="addToCollectionModal" class="modal-overlay" style="z-index: 10010;">
     <div class="modal" style="max-width: 400px;">
         <div class="modal-header">
-            <h3>收藏到我的歌单</h3>
+            <h3>收藏到本地歌单</h3>
             <div class="modal-close" onclick="document.getElementById('addToCollectionModal').style.display='none'"><i class="fa-solid fa-xmark"></i></div>
         </div>
         <div class="modal-body">
