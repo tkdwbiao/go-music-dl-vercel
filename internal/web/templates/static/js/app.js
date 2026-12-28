@@ -122,6 +122,7 @@ let webSettings = {
   downloadLyricsToLocal: false,
   generateAlbumM3U8: true,
   lyricSaveFormat: "line",
+  wordLyricExtension: "lrc",
   webdavDirectOnly: false,
   downloadDir: "data/downloads",
   downloadFilenameTemplate: "{name} - {artist}",
@@ -187,6 +188,7 @@ function normalizeWebSettings(raw) {
     downloadLyricsToLocal: false,
     generateAlbumM3U8: true,
     lyricSaveFormat: "line",
+    wordLyricExtension: "lrc",
     webdavDirectOnly: false,
     downloadDir: "data/downloads",
     downloadFilenameTemplate: "{name} - {artist}",
@@ -246,6 +248,7 @@ function normalizeWebSettings(raw) {
     next.embedDownload = raw.embedDownload;
   }
   if (raw.lyricSaveFormat === "word") next.lyricSaveFormat = "word";
+  if (raw.wordLyricExtension === "elrc") next.wordLyricExtension = "elrc";
   if (typeof raw.generateAlbumM3U8 === "boolean") {
     next.generateAlbumM3U8 = raw.generateAlbumM3U8;
   }
@@ -895,6 +898,18 @@ function bindWebDAVSettingEvents() {
   if (webdavUrlInput && webdavUrlInput.dataset.bound !== "1") {
     webdavUrlInput.dataset.bound = "1";
     webdavUrlInput.addEventListener("input", syncDownloadTargetHint);
+  }
+}
+
+function syncWordLyricExtensionControl() {
+  const lyricFormat = document.getElementById("setting-lyric-save-format");
+  const wordLyricExt = document.getElementById("setting-word-lyric-extension");
+  const group = document.getElementById("setting-word-lyric-extension-group");
+  if (!lyricFormat || !wordLyricExt) return;
+  const enabled = lyricFormat.value === "word";
+  wordLyricExt.disabled = !enabled;
+  if (group) {
+    group.style.opacity = enabled ? "1" : "0.6";
   }
 }
 
@@ -1557,7 +1572,18 @@ function applyWebSettings(settings, { keepQualityForm = false } = {}) {
     webdavDirectOnlyToggle.checked = webSettings.webdavDirectOnly;
   }
   const lyricFormat = document.getElementById("setting-lyric-save-format");
-  if (lyricFormat) lyricFormat.value = webSettings.lyricSaveFormat;
+  if (lyricFormat) {
+    lyricFormat.value = webSettings.lyricSaveFormat;
+    if (lyricFormat.dataset.boundWordExt !== "1") {
+      lyricFormat.dataset.boundWordExt = "1";
+      lyricFormat.addEventListener("change", syncWordLyricExtensionControl);
+    }
+  }
+  const wordLyricExt = document.getElementById("setting-word-lyric-extension");
+  if (wordLyricExt) {
+    wordLyricExt.value = webSettings.wordLyricExtension;
+  }
+  syncWordLyricExtensionControl();
   const albumM3U8Toggle = document.getElementById("setting-generate-album-m3u8");
   if (albumM3U8Toggle) albumM3U8Toggle.checked = webSettings.generateAlbumM3U8;
   const downloadLyricsToggle = document.getElementById(
@@ -6646,6 +6672,8 @@ function openUpdateModal(updateInfo = null) {
     modal.dataset.version = updateInfo.latest_version || "";
     const mode = updateInfo.install_mode || "";
     modal.dataset.mode = mode;
+    modal.dataset.composeProject = updateInfo.compose_project || "";
+    modal.dataset.updateCommand = updateInfo.update_command || "";
     updateInstalled = !!updateInfo.restart_required;
     const external = ["ios", "compose", "cli"].includes(mode);
     showInstallAction((updateInfo.can_install || external) && !updateInstalled);
@@ -6668,9 +6696,12 @@ function openUpdateModal(updateInfo = null) {
       summary.textContent = `当前版本 v${updateInfo.current_version || "-"}${size}`;
     }
     if (mode) {
+      const composeProject = String(updateInfo.compose_project || "").trim();
       const hint = {
         ios: "下载未签名的 IPA 后，请使用原签名工具重新签名安装。",
-        compose: "请在宿主机的 Compose 项目目录执行更新命令，服务会短暂中断。",
+        compose: composeProject
+          ? `请在宿主机的 Compose 项目目录执行更新命令（已附带 -p ${composeProject}），服务会短暂中断。`
+          : "请在宿主机的 Compose 项目目录执行更新命令，服务会短暂中断。若项目名与目录名不一致，请在 compose 后加 -p <项目名>（可用 docker compose ls 查看）。",
         cli: "请在服务器上执行更新命令，然后重启 Web 服务。",
         android: "下载后请在 Android 系统安装界面确认更新。",
         package: "下载后请在系统安装器中确认更新。",
@@ -6711,9 +6742,11 @@ async function installUpdateFromModal() {
     return openClientExternalURL(modal.dataset.rawDownloadUrl);
   }
   if (mode === "compose" || mode === "cli") {
-    const command = mode === "compose"
-      ? "docker compose up -d --pull always --no-deps music-dl"
-      : "music-dl update";
+    const command =
+      modal.dataset.updateCommand ||
+      (mode === "compose"
+        ? "docker compose up -d --pull always --no-deps music-dl"
+        : "music-dl update");
     try {
       await copyTextToClipboard(command);
       showToast("已复制更新命令", command, "success");
@@ -7824,6 +7857,8 @@ async function saveCookies() {
         ?.checked,
       lyricSaveFormat: document.getElementById("setting-lyric-save-format")
         ?.value ?? webSettings.lyricSaveFormat,
+      wordLyricExtension: document.getElementById("setting-word-lyric-extension")
+        ?.value ?? webSettings.wordLyricExtension,
       generateAlbumM3U8: document.getElementById("setting-generate-album-m3u8")
         ?.checked ?? webSettings.generateAlbumM3U8,
       downloadLyricsToLocal: !!document.getElementById(
